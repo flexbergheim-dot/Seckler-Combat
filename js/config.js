@@ -18,7 +18,7 @@ export const GAMES = [
   { id: 'connect4',   name: '4 gewinnt',         icon: '🔴', ready: true },
   { id: 'battleship', name: 'Schiffe versenken', icon: '🚢', ready: true },
   { id: 'quiz',       name: 'Quiz-Duell',        icon: '❓', ready: true },
-  { id: 'jump',       name: 'Hüpf-Rennen',       icon: '🦘', ready: false },
+  { id: 'jump',       name: 'Hüpf-Rennen',       icon: '🦘', ready: true },
 ];
 
 export const TURN_SECONDS = 20;

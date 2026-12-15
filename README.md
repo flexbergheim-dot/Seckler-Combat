@@ -19,3 +19,13 @@ Minispiele für Kollegen, live 1 gegen 1, mit ewiger Tabelle.
   verschiedenen anderen Themen (Peinlich!, Party & Alkohol, Umfragen, Essen & Trinken, Kurioses &
   Rekorde). Die Fragen stehen codiert am Ende von `supabase/setup.sql` (Base64-JSON), damit man die
   Antworten nicht aus Versehen liest.
+- Hüpf-Rennen: beide hüpfen gleichzeitig auf derselben Zufallsstrecke nach oben (jedes Rennen neu).
+  Gesteuert wird, indem man die linke oder rechte Bildschirmhälfte gedrückt hält; wer rechts
+  rausspringt, kommt links wieder rein. Der Gegner ist halb durchsichtig zu sehen, dazu ein Balken.
+  5 Fahnen: wer runterfällt, macht an der letzten Fahne weiter. Auf der Strecke gibt es Federn,
+  brüchige Plattformen (halten einen Sprung) und bewegliche Plattformen. Die ?-Symbole enthalten
+  Störaktionen gegen den Gegner (Einfrieren 2 s, Tintenklecks 3 s, links/rechts vertauscht 4 s,
+  schwer = nur ⅔ so hoch 4 s) oder ein Schild, das die nächste Störaktion abwehrt. Wer mehr als einen
+  Fahnen-Abschnitt hinten liegt, bekommt alle 10 Sekunden einen Booster (3 höhere, schnellere Sprünge).
+  Wer zuerst im Ziel ist, gewinnt; weniger als 0,5 Sekunden Abstand = unentschieden;
+  nach 3 Minuten ohne Ziel = unentschieden. Strecke und Physik: `js/jump-engine.js`.

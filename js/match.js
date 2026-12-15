@@ -1,14 +1,15 @@
 // Gemeinsamer Rahmen für alle Live-Spiele: Spielerköpfe, Status, Timer,
 // "Gegner ist weg", Ergebnis, Revanche, Herzschlag, Live-Updates, Zurück-Taste.
-// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js).
+// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js, jump.js).
 import { S, sb, rpc, sendChallenge, loadPlayers } from './app.js';
 import { h, toast, nameTag, errorText, ts } from './ui.js';
 import { TURN_SECONDS, AWAY_SECONDS, GAMES } from './config.js';
 import * as connect4 from './connect4.js';
 import * as battleship from './battleship.js';
 import * as quiz from './quiz.js';
+import * as jump from './jump.js';
 
-const VIEWS = { connect4, battleship, quiz };
+const VIEWS = { connect4, battleship, quiz, jump };
 
 // Öffnet ein Spiel. Gibt { destroy } zurück.
 export function openGame(root, matchId, { onExit, onFinished }) {
@@ -65,6 +66,8 @@ export function openGame(root, matchId, { onExit, onFinished }) {
         return null;
       }
     },
+    // fertige Server-Antwort anzeigen (ohne Fehler-Hinweis)
+    apply: (row, now) => apply(row, now),
     rerender: () => { if (!closed && m && view) render(m); },
     // sofort beim Server nachfragen (z. B. wenn eine Frist abgelaufen ist)
     refresh: () => refresh(),
@@ -238,6 +241,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('popstate', onPop);
     sb.removeChannel(channel);
+    if (view && view.destroy) view.destroy();
   }
 
   function exit(fromBackButton) {

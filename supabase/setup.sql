@@ -1,5 +1,5 @@
 -- =====================================================================
--- Seckler Combat – Datenbank (Login, Lobby, Tabelle, 4 gewinnt, Schiffe versenken, Quiz-Duell)
+-- Seckler Combat – Datenbank (Login, Lobby, Tabelle, 4 gewinnt, Schiffe versenken, Quiz-Duell, Hüpf-Rennen)
 -- Komplett in den Supabase "SQL Editor" einfügen und auf "Run" drücken.
 -- Darf beliebig oft ausgeführt werden (Updates einfach erneut ausführen).
 -- =====================================================================
@@ -552,6 +552,42 @@ begin
   end if;
 end $$;
 
+-- Hüpf-Rennen: Ablauf
+--   phase 'wait': warten, bis beide Handys die Strecke geladen haben (höchstens 15 Sekunden)
+--   phase 'race': Start um state.start (vorher zählen die Handys 3-2-1), höchstens 3 Minuten
+-- state: seed/goal (daraus baut jedes Handy dieselbe Strecke), h1/h2 (aktuelle Höhe),
+--        f1/f2 (Zielzeit in ms), items1/items2 (eingesammelte Symbole), hits (Störaktionen)
+create or replace function private.jump_start(p_match uuid)
+returns void language plpgsql security definer set search_path = public, private as $$
+begin
+  update matches
+     set state = state || jsonb_build_object('phase', 'race', 'start', now() + interval '4 seconds',
+                                             'seq', coalesce((state->>'seq')::int, 0) + 1),
+         turn_deadline = now() + interval '4 seconds' + interval '3 minutes'
+   where id = p_match and state->>'phase' = 'wait';
+end $$;
+
+-- Hüpf-Rennen: Ergebnis. Wer zuerst im Ziel ist, gewinnt; weniger als 0,5 s Abstand = unentschieden;
+-- nach 3 Minuten ohne Ziel = unentschieden.
+create or replace function private.jump_decide(p_match uuid)
+returns void language plpgsql security definer set search_path = public, private as $$
+declare m matches; f1 int; f2 int;
+begin
+  select * into m from matches where id = p_match;
+  if m.status <> 'active' then return; end if;
+  f1 := (m.state->>'f1')::int;
+  f2 := (m.state->>'f2')::int;
+  if f1 is not null and f2 is not null then
+    if abs(f1 - f2) < 500 then perform finish(p_match, null, true, 'draw');
+    elsif f1 < f2 then perform finish(p_match, m.p1, false, 'win');
+    else perform finish(p_match, m.p2, false, 'win');
+    end if;
+  elsif f1 is not null then perform finish(p_match, m.p1, false, 'win');
+  elsif f2 is not null then perform finish(p_match, m.p2, false, 'win');
+  else perform finish(p_match, null, true, 'time');
+  end if;
+end $$;
+
 -- "Bin noch da"-Prüfung: merkt sich den Herzschlag, wertet Weggehen, macht ggf. den Zufallszug.
 -- Beide länger als 3 Minuten weg -> abgebrochen (zählt nicht).
 -- Einer länger als 60 Sekunden weg -> wer zuerst weg war, verliert.
@@ -609,6 +645,12 @@ begin
     -- Frage vorbei (keine Antwort = falsch) -> Auflösung; Countdown/Auflösung vorbei -> weiter
     if m.state->>'phase' = 'question' then perform quiz_reveal(p_match);
     else perform quiz_advance(p_match);
+    end if;
+  elsif m.game = 'jump' then
+    -- Warten zu lange -> trotzdem starten; Rennen: Wartezeit nach dem ersten Zieleinlauf vorbei
+    -- oder 3 Minuten um -> Ergebnis
+    if m.state->>'phase' = 'wait' then perform jump_start(p_match);
+    else perform jump_decide(p_match);
     end if;
   end if;
 end $$;
@@ -679,7 +721,7 @@ create or replace function public.send_challenge(p_token uuid, p_to uuid, p_game
 returns uuid language plpgsql security definer set search_path = public, private as $$
 declare me uuid := private.player_from_token(p_token); v_id uuid;
 begin
-  if p_game not in ('connect4', 'battleship', 'quiz') then raise exception 'unknown_game'; end if;
+  if p_game not in ('connect4', 'battleship', 'quiz', 'jump') then raise exception 'unknown_game'; end if;
   if p_to = me then raise exception 'self'; end if;
   if not exists (select 1 from players where id = p_to) then raise exception 'unknown_player'; end if;
   perform private.cleanup_stale();
@@ -735,6 +777,13 @@ begin
       'done1', false, 'done2', false, 'hist', '[]'::jsonb, 'seq', 0);
     v_turn := null;
     v_deadline := now() + interval '7 seconds';
+  elsif ch.game = 'jump' then
+    -- erst warten, bis beide die Strecke geladen haben (höchstens 15 Sekunden), dann Countdown
+    v_state := jsonb_build_object('phase', 'wait', 'seed', floor(random() * 2147483647)::bigint, 'goal', 2100,
+      'ready1', false, 'ready2', false, 'start', null, 'h1', 0, 'h2', 0, 'f1', null, 'f2', null,
+      'items1', '[]'::jsonb, 'items2', '[]'::jsonb, 'hits', '[]'::jsonb, 'seq', 0);
+    v_turn := null;
+    v_deadline := now() + interval '15 seconds';
   else
     v_state := jsonb_build_object('board', (select jsonb_agg(0) from generate_series(1, 42)), 'last', null);
     v_turn := case when random() < 0.5 then ch.from_player else me end;
@@ -893,6 +942,112 @@ begin
   return json_build_object('match', row_to_json(m), 'now', now());
 end $$;
 
+-- Hüpf-Rennen: mein Handy hat die Strecke geladen (sind beide so weit, geht der Countdown los)
+create or replace function public.jump_ready(p_token uuid, p_match uuid)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'jump' then raise exception 'unknown_match'; end if;
+  perform private.match_tick(p_match, me, true);
+  select * into m from matches where id = p_match for update;
+  if m.status = 'active' and m.state->>'phase' = 'wait' then
+    n := case when m.p1 = me then '1' else '2' end;
+    update matches
+       set state = state || jsonb_build_object('ready' || n, true, 'seq', coalesce((state->>'seq')::int, 0) + 1)
+     where id = p_match
+    returning * into m;
+    if coalesce((m.state->>'ready1')::boolean, false) and coalesce((m.state->>'ready2')::boolean, false) then
+      perform private.jump_start(p_match);
+    end if;
+  end if;
+  select * into m from matches where id = p_match;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
+-- Hüpf-Rennen: aktuelle Höhe melden (für den Balken beim Gegner, falls die Live-Verbindung hakt)
+create or replace function public.jump_progress(p_token uuid, p_match uuid, p_height numeric)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'jump' then raise exception 'unknown_match'; end if;
+  if m.status = 'active' and m.state->>'phase' = 'race' and p_height is not null then
+    n := case when m.p1 = me then '1' else '2' end;
+    update matches
+       set state = state || jsonb_build_object('h' || n,
+             round(least(greatest(p_height, 0), coalesce((state->>'goal')::numeric, 2100))),
+             'seq', coalesce((state->>'seq')::int, 0) + 1)
+     where id = p_match
+    returning * into m;
+  end if;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
+-- Hüpf-Rennen: Symbol Nr. p_item eingesammelt. Störaktionen gehen an den Gegner, ein Schild bleibt bei mir.
+create or replace function public.jump_item(p_token uuid, p_match uuid, p_item int, p_kind text)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text; o text;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'jump' then raise exception 'unknown_match'; end if;
+  if p_item is null or p_item < 0 or p_item > 50
+     or p_kind is null or p_kind not in ('freeze', 'ink', 'swap', 'heavy', 'shield') then raise exception 'bad_item'; end if;
+  select * into m from matches where id = p_match for update;
+  if m.status <> 'active' then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'match_over');
+  end if;
+  n := case when m.p1 = me then '1' else '2' end;
+  o := case when n = '1' then '2' else '1' end;
+  if m.state->>'phase' = 'race' and not coalesce(m.state->('items' || n), '[]'::jsonb) @> to_jsonb(p_item) then
+    update matches
+       set state = state || jsonb_build_object(
+             'items' || n, coalesce(state->('items' || n), '[]'::jsonb) || to_jsonb(p_item),
+             'hits', coalesce(state->'hits', '[]'::jsonb) || case when p_kind = 'shield' then '[]'::jsonb
+               else jsonb_build_array(jsonb_build_object('to', o::int, 'k', p_kind, 'id', p_item, 'at', now())) end,
+             'seq', coalesce((state->>'seq')::int, 0) + 1)
+     where id = p_match
+    returning * into m;
+  end if;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
+-- Hüpf-Rennen: im Ziel! p_ms = eigene Rennzeit in Millisekunden.
+-- Der Server prüft sie grob gegen seine eigene Uhr. Der Gegner hat noch 0,5 s (+ Funkverzögerung),
+-- um auch anzukommen – dann wird entschieden.
+create or replace function public.jump_finish(p_token uuid, p_match uuid, p_ms int)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text; o text; v_el int; v_ms int;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'jump' then raise exception 'unknown_match'; end if;
+  perform private.match_tick(p_match, me, true);
+  select * into m from matches where id = p_match for update;
+  if m.status <> 'active' then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'match_over');
+  end if;
+  n := case when m.p1 = me then '1' else '2' end;
+  o := case when n = '1' then '2' else '1' end;
+  if m.state->>'phase' <> 'race' or m.state->>('f' || n) is not null then
+    return json_build_object('match', row_to_json(m), 'now', now());
+  end if;
+  v_el := floor(extract(epoch from (now() - (m.state->>'start')::timestamptz)) * 1000)::int;
+  if v_el < 15000 then raise exception 'too_early'; end if;
+  v_ms := case when p_ms between v_el - 3000 and v_el + 1000 then p_ms else v_el end;
+  update matches
+     set state = state || jsonb_build_object('f' || n, v_ms, 'h' || n, coalesce((state->>'goal')::int, 2100),
+                                             'seq', coalesce((state->>'seq')::int, 0) + 1),
+         turn_deadline = case when m.state->>('f' || o) is null then now() + interval '500 milliseconds'
+                              else turn_deadline end
+   where id = p_match
+  returning * into m;
+  if m.state->>('f' || o) is not null then
+    perform private.jump_decide(p_match);  -- beide im Ziel -> sofort entscheiden
+  end if;
+  select * into m from matches where id = p_match;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
 grant usage on schema public to anon, authenticated;
 grant execute on function
   public.register(text, text, text, text), public.login(uuid, text), public.whoami(uuid),
@@ -900,7 +1055,9 @@ grant execute on function
   public.cancel_challenge(uuid, uuid), public.respond_challenge(uuid, uuid, boolean),
   public.check_match(uuid, uuid), public.c4_move(uuid, uuid, int), public.surrender(uuid, uuid),
   public.server_time(), public.bs_place(uuid, uuid, jsonb), public.bs_shoot(uuid, uuid, int),
-  public.bs_my_fleet(uuid, uuid), public.quiz_answer(uuid, uuid, int, int)
+  public.bs_my_fleet(uuid, uuid), public.quiz_answer(uuid, uuid, int, int),
+  public.jump_ready(uuid, uuid), public.jump_progress(uuid, uuid, numeric),
+  public.jump_item(uuid, uuid, int, text), public.jump_finish(uuid, uuid, int)
 to anon, authenticated;
 
 -- Live-Updates für Spiele und Herausforderungen

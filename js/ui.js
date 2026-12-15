@@ -87,6 +87,8 @@ const ERRORS = {
   too_late: 'Zu spät – die Zeit war schon um.',
   bad_answer: 'Ungültige Antwort.',
   quiz_unavailable: 'Keine Quiz-Fragen gefunden – bitte das Datenbank-Update ausführen.',
+  too_early: 'Das ging zu schnell – das Rennen läuft noch.',
+  bad_item: 'Ungültiges Symbol.',
 };
 
 export function errorText(err) {
