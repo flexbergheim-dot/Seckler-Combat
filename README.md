@@ -1,0 +1,14 @@
+# Seckler Combat
+
+Minispiele für Kollegen, live 1 gegen 1, mit ewiger Tabelle.
+
+## Aufbau
+- `index.html`, `css/`, `js/`: die App (läuft über GitHub Pages)
+- `js/config.js`: Supabase-Verbindung, Farben, Spieleliste
+- `supabase/setup.sql`: Datenbank – einmal im Supabase SQL Editor ausführen
+
+## Regeln
+- Sieg 3 · Unentschieden 1 · Niederlage 0
+- Max. 3 Wertungsspiele am Stück gegen denselben Gegner. Danach Freundschaftsspiel,
+  bis einer von beiden gegen jemand anderen gespielt hat.
+- 20 Sekunden pro Zug (sonst zufälliger Zug), wer länger als 60 Sekunden weg ist, verliert.

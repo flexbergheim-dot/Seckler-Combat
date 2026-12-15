@@ -1,0 +1,26 @@
+// Verbindung zur Supabase-Datenbank (öffentliche Werte, dürfen im Code stehen)
+export const SUPABASE_URL = 'https://zfgqgifenrbhzfaqlkyn.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_LJCP5icNBL-kUxRXl8f8KA_RYdKKUy0';
+
+// 8 Farbtöne × 3 Helligkeiten – jede Farbe kann nur einmal vergeben werden
+export const COLORS = [
+  ['Rot',    ['#FFB3B3', '#FF6B6B', '#F03E3E']],
+  ['Orange', ['#FFD0A1', '#FFA94D', '#FD7E14']],
+  ['Gelb',   ['#FFF3A3', '#FFE066', '#FCC419']],
+  ['Grün',   ['#B2F2BB', '#69DB7C', '#40C057']],
+  ['Türkis', ['#99E9F2', '#3BC9DB', '#15AABF']],
+  ['Blau',   ['#A5D8FF', '#4DABF7', '#339AF0']],
+  ['Lila',   ['#D0BFFF', '#B197FC', '#9775FA']],
+  ['Pink',   ['#FCC2D7', '#F783AC', '#F06595']],
+];
+
+export const GAMES = [
+  { id: 'connect4',   name: '4 gewinnt',         icon: '🔴', ready: true },
+  { id: 'battleship', name: 'Schiffe versenken', icon: '🚢', ready: false },
+  { id: 'quiz',       name: 'Quiz-Duell',        icon: '❓', ready: false },
+  { id: 'jump',       name: 'Hüpf-Rennen',       icon: '🦘', ready: false },
+];
+
+export const TURN_SECONDS = 20;
+export const AWAY_SECONDS = 60;
+export const CHALLENGE_SECONDS = 30;
