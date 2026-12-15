@@ -1,6 +1,7 @@
 -- =====================================================================
 -- Seckler Combat – Datenbank (Etappe 1: Login, Lobby, Tabelle, 4 gewinnt)
 -- Komplett in den Supabase "SQL Editor" einfügen und auf "Run" drücken.
+-- Darf beliebig oft ausgeführt werden (Updates einfach erneut ausführen).
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -85,7 +86,7 @@ drop policy if exists "read challenges" on public.challenges;
 create policy "read challenges" on public.challenges for select using (true);
 
 -- Ewige Tabelle (nur gewertete, beendete Spiele)
-create or replace view public.leaderboard as
+create or replace view public.leaderboard with (security_invoker = on) as
 select p.id, p.name, p.emoji, p.color,
        count(m.id)                                                  as games,
        count(m.id) filter (where m.winner = p.id)                   as wins,
@@ -134,8 +135,11 @@ end $$;
 -- Verwaiste Spiele aufräumen (beide länger als 3 Minuten weg)
 create or replace function private.cleanup_stale()
 returns void language sql security definer set search_path = public, private as $$
-  update matches set status = 'abandoned', finished_at = now(), end_reason = 'abandoned'
+  update matches set status = 'abandoned', finished_at = now(), end_reason = 'abandoned',
+         turn = null, turn_deadline = null
    where status = 'active' and greatest(p1_seen, p2_seen) < now() - interval '3 minutes';
+  update challenges set status = 'cancelled'
+   where status = 'pending' and created_at < now() - interval '1 minute';
 $$;
 
 create or replace function private.is_busy(p uuid)
@@ -205,6 +209,40 @@ begin
        set turn = case when m.turn = m.p1 then m.p2 else m.p1 end,
            turn_deadline = now() + interval '20 seconds'
      where id = p_match;
+  end if;
+end $$;
+
+-- "Bin noch da"-Prüfung: merkt sich den Herzschlag, wertet Weggehen, macht ggf. den Zufallszug.
+-- Beide länger als 3 Minuten weg -> abgebrochen (zählt nicht).
+-- Einer länger als 60 Sekunden weg -> wer zuerst weg war, verliert.
+create or replace function private.match_tick(p_match uuid, me uuid, p_autoplay boolean)
+returns void language plpgsql security definer set search_path = public, private as $$
+declare m matches; my_old timestamptz; opp_seen timestamptz; opp uuid; v_col int;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null or m.status <> 'active' then return; end if;
+  if m.p1 = me then my_old := m.p1_seen; opp_seen := m.p2_seen; opp := m.p2;
+  else              my_old := m.p2_seen; opp_seen := m.p1_seen; opp := m.p1; end if;
+
+  if greatest(my_old, opp_seen) < now() - interval '3 minutes' then
+    update matches set status = 'abandoned', end_reason = 'abandoned', finished_at = now(),
+           turn = null, turn_deadline = null
+     where id = p_match;
+    return;
+  end if;
+  if least(my_old, opp_seen) < now() - interval '60 seconds' then
+    perform finish(p_match, case when my_old < opp_seen then opp else me end, false, 'left');
+    return;
+  end if;
+
+  if m.p1 = me then update matches set p1_seen = now() where id = p_match;
+  else              update matches set p2_seen = now() where id = p_match; end if;
+
+  if p_autoplay and m.game = 'connect4' and m.turn_deadline < now() - interval '1 second' then
+    -- Zeit abgelaufen: zufälliger Zug für den Spieler, der dran ist
+    select c into v_col from generate_series(0, 6) c
+     where (m.state->'board'->>c)::int = 0 order by random() limit 1;
+    if v_col is not null then perform c4_apply(p_match, v_col); end if;
   end if;
 end $$;
 
@@ -302,7 +340,7 @@ begin
   if ch.id is null or ch.to_player <> me then raise exception 'unknown_challenge'; end if;
   if ch.status <> 'pending' or ch.created_at < now() - interval '40 seconds' then
     update challenges set status = 'cancelled' where id = p_challenge and status = 'pending';
-    raise exception 'challenge_expired';
+    return null;
   end if;
   if not p_accept then
     update challenges set status = 'declined' where id = p_challenge;
@@ -312,7 +350,7 @@ begin
   perform private.cleanup_stale();
   if private.is_busy(me) or private.is_busy(ch.from_player) then
     update challenges set status = 'cancelled' where id = p_challenge;
-    raise exception 'opponent_busy';
+    return null;
   end if;
 
   v_state := jsonb_build_object('board', (select jsonb_agg(0) from generate_series(1, 42)), 'last', null);
@@ -333,25 +371,11 @@ end $$;
 -- Gibt das Spiel zurück, merkt sich "bin noch da", prüft Zeitlimits.
 create or replace function public.check_match(p_token uuid, p_match uuid)
 returns json language plpgsql security definer set search_path = public, private as $$
-declare me uuid := private.player_from_token(p_token); m matches; opp_seen timestamptz; v_col int;
+declare me uuid := private.player_from_token(p_token); m matches;
 begin
-  select * into m from matches where id = p_match for update;
+  select * into m from matches where id = p_match;
   if m.id is null or (m.p1 <> me and m.p2 <> me) then raise exception 'unknown_match'; end if;
-
-  if m.status = 'active' then
-    if m.p1 = me then update matches set p1_seen = now() where id = p_match; opp_seen := m.p2_seen;
-    else              update matches set p2_seen = now() where id = p_match; opp_seen := m.p1_seen; end if;
-
-    if opp_seen < now() - interval '60 seconds' then
-      perform private.finish(p_match, me, false, 'left');
-    elsif m.turn_deadline < now() - interval '1 second' and m.game = 'connect4' then
-      -- Zeit abgelaufen: zufälliger Zug für den Spieler, der dran ist
-      select c into v_col from generate_series(0, 6) c
-       where (m.state->'board'->>c)::int = 0 order by random() limit 1;
-      perform private.c4_apply(p_match, v_col);
-    end if;
-  end if;
-
+  perform private.match_tick(p_match, me, true);
   select * into m from matches where id = p_match;
   return json_build_object('match', row_to_json(m), 'now', now());
 end $$;
@@ -360,19 +384,25 @@ create or replace function public.c4_move(p_token uuid, p_match uuid, p_col int)
 returns json language plpgsql security definer set search_path = public, private as $$
 declare me uuid := private.player_from_token(p_token); m matches;
 begin
-  select * into m from matches where id = p_match for update;
+  select * into m from matches where id = p_match;
   if m.id is null or (m.p1 <> me and m.p2 <> me) then raise exception 'unknown_match'; end if;
-  if m.status <> 'active' then raise exception 'match_over'; end if;
-  if m.turn <> me then raise exception 'not_your_turn'; end if;
   if p_col < 0 or p_col > 6 then raise exception 'bad_column'; end if;
-
-  if m.p1 = me then update matches set p1_seen = now() where id = p_match;
-  else              update matches set p2_seen = now() where id = p_match; end if;
+  perform private.match_tick(p_match, me, false);
+  select * into m from matches where id = p_match for update;
+  if m.status <> 'active' then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'match_over');
+  end if;
+  if m.turn <> me then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'not_your_turn');
+  end if;
   perform private.c4_apply(p_match, p_col);
-
   select * into m from matches where id = p_match;
   return json_build_object('match', row_to_json(m), 'now', now());
 end $$;
+
+-- Serverzeit (damit Countdowns auf allen Handys gleich laufen)
+create or replace function public.server_time()
+returns timestamptz language sql stable as $$ select now() $$;
 
 create or replace function public.surrender(p_token uuid, p_match uuid)
 returns void language plpgsql security definer set search_path = public, private as $$
@@ -389,7 +419,8 @@ grant execute on function
   public.register(text, text, text, text), public.login(uuid, text), public.whoami(uuid),
   public.logout(uuid), public.pair_status(uuid, uuid), public.send_challenge(uuid, uuid, text),
   public.cancel_challenge(uuid, uuid), public.respond_challenge(uuid, uuid, boolean),
-  public.check_match(uuid, uuid), public.c4_move(uuid, uuid, int), public.surrender(uuid, uuid)
+  public.check_match(uuid, uuid), public.c4_move(uuid, uuid, int), public.surrender(uuid, uuid),
+  public.server_time()
 to anon, authenticated;
 
 -- Live-Updates für Spiele und Herausforderungen

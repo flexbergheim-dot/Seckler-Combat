@@ -1,6 +1,6 @@
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, COLORS, GAMES, CHALLENGE_SECONDS } from './config.js';
-import { h, toast, modal, closeAllModals, nameTag, logo, errorText } from './ui.js';
+import { h, toast, modal, closeAllModals, nameTag, logo, errorText, ts } from './ui.js';
 import { openConnect4 } from './connect4.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -16,8 +16,12 @@ export const S = {
   online: new Map(), // player_id -> status ('lobby' | 'playing')
   tab: 'lobby',
   inMatch: null,     // match id
-  incoming: null,    // { id, close }
-  outgoing: null,    // { id, close, timer }
+  matchOver: false,  // Ergebnis wird gerade angezeigt
+  game: null,        // laufendes Spiel ({ destroy })
+  incoming: null,    // { id, close, timer }
+  outgoing: null,    // { id, close, timer, opponent }
+  handled: new Set(),// schon angezeigte Herausforderungen
+  presenceOk: null,  // null = verbindet, true = ok, false = gestört
   timeOffset: 0,
   lobbyChannel: null,
   challengeChannel: null,
@@ -35,22 +39,54 @@ export { sb };
 // Start
 // ---------------------------------------------------------------------
 async function boot() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  await loadPlayers().catch(() => {});
+  try {
+    await loadPlayers();
+  } catch (e) { showOffline(); return; }
   if (S.token) {
-    try {
-      const id = await rpc('whoami', { p_token: S.token });
-      if (id) {
-        if (!S.players.has(id)) await loadPlayers();
-        S.me = S.players.get(id);
-      }
-    } catch (e) { /* offline o.ä. */ }
+    let id;
+    try { id = await rpc('whoami', { p_token: S.token }); } catch (e) { showOffline(); return; }
+    if (id) {
+      if (!S.players.has(id)) await loadPlayers().catch(() => {});
+      S.me = S.players.get(id) || null;
+    }
+    if (!S.me) { S.token = null; localStorage.removeItem('sc_token'); }
   }
   if (S.me) enterApp();
-  else { S.token = null; localStorage.removeItem('sc_token'); showWelcome(); }
+  else showWelcome();
+}
+
+function showOffline() {
+  app.innerHTML = '';
+  app.append(h('div', { class: 'screen welcome' },
+    logo('logo big'),
+    h('h1', { class: 'title' }, 'SECKLER', h('br'), 'COMBAT'),
+    h('p', { class: 'center' }, 'Keine Verbindung zum Server.'),
+    h('p', { class: 'muted center small' }, 'Prüfe dein Internet. Klappt es länger nicht, sag dem Admin Bescheid.'),
+    h('button', { class: 'btn', onclick: () => { app.innerHTML = ''; boot(); } }, 'Nochmal versuchen')));
+}
+
+// Uhr mit dem Server abgleichen, damit Countdowns auf allen Handys gleich laufen
+async function syncClock() {
+  try {
+    const t0 = Date.now();
+    const now = await rpc('server_time', {});
+    const t = ts(now);
+    if (!Number.isNaN(t)) S.timeOffset = t - (t0 + Date.now()) / 2;
+  } catch (e) { /* ohne Abgleich weiter */ }
+}
+
+// Spielerliste im Hintergrund auffrischen (neue Kollegen tauchen ohne Neustart auf)
+let lastPlayerLoad = 0;
+async function refreshPlayers(force = false) {
+  if (!force && Date.now() - lastPlayerLoad < 30000) return;
+  const before = [...S.players.keys()].sort().join();
+  try { await loadPlayers(); } catch (e) { return; }
+  const after = [...S.players.keys()].sort().join();
+  if (before !== after && S.tab === 'lobby' && !S.inMatch) renderMain();
 }
 
 export async function loadPlayers() {
+  lastPlayerLoad = Date.now();
   const { data, error } = await sb.from('players').select('id,name,emoji,color,is_admin').order('name');
   if (error) throw error;
   S.players = new Map(data.map((p) => [p.id, p]));
@@ -127,9 +163,11 @@ function showPin(player) {
 
 function isSingleEmoji(s) {
   s = (s || '').trim();
-  if (!s) return false;
-  const seg = [...new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(s)];
-  return seg.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s);
+  if (!s || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s)) return false;
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    return [...new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(s)].length === 1;
+  }
+  return [...s].length <= 8 && !/[\p{L}\p{N}\s]/u.test(s);
 }
 
 async function showRegister() {
@@ -218,11 +256,14 @@ async function showRegister() {
 // ---------------------------------------------------------------------
 // Hauptbereich
 // ---------------------------------------------------------------------
-let pollTimer;
+let pollTimer, clockTimer;
 function enterApp() {
   startRealtime();
+  syncClock();
   clearInterval(pollTimer);
+  clearInterval(clockTimer);
   pollTimer = setInterval(pollLobby, 4000);
+  clockTimer = setInterval(syncClock, 60000);
   pollLobby();
   renderMain();
 }
@@ -252,17 +293,21 @@ function renderLobby(el) {
   const rank = (p) => (S.online.get(p.id) === 'lobby' ? 0 : S.online.has(p.id) ? 1 : 2);
   others.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const onlineCount = others.filter((p) => S.online.has(p.id)).length;
+  const presenceDown = S.presenceOk === false;
 
   el.append(
     h('h2', {}, 'Lobby'),
-    h('p', { class: 'muted' }, onlineCount ? `${onlineCount} ${onlineCount === 1 ? 'Kollege' : 'Kollegen'} online` : 'Gerade ist niemand online.'),
+    presenceDown
+      ? h('p', { class: 'warn small' }, 'Online-Anzeige gerade gestört – du kannst trotzdem jeden herausfordern.')
+      : h('p', { class: 'muted' }, onlineCount ? `${onlineCount} ${onlineCount === 1 ? 'Kollege' : 'Kollegen'} online` : 'Gerade ist niemand online.'),
     others.length ? h('ul', { class: 'list' }, others.map((p) => {
       const st = S.online.get(p.id);
-      return h('li', { class: 'row' + (st ? '' : ' offline') },
+      const canChallenge = st === 'lobby' || (presenceDown && st !== 'playing');
+      return h('li', { class: 'row' + (st || presenceDown ? '' : ' offline') },
         h('span', { class: 'status ' + (st === 'lobby' ? 'on' : st ? 'busy' : 'off') }),
         nameTag(p),
         h('span', { class: 'spacer' }),
-        st === 'lobby'
+        canChallenge
           ? h('button', { class: 'btn small', onclick: () => pickGame(p) }, 'Fordern')
           : h('span', { class: 'muted small' }, st ? 'im Spiel' : 'offline'));
     })) : h('p', { class: 'muted' }, 'Noch keine anderen Spieler registriert.'),
@@ -287,8 +332,10 @@ async function pickGame(opponent) {
   } catch (e) { info.textContent = ''; }
 }
 
+let challengeBusy = false;
 export async function sendChallenge(opponent, game) {
-  if (S.outgoing) return;
+  if (S.outgoing || challengeBusy) return;
+  challengeBusy = true;
   try {
     const id = await rpc('send_challenge', { p_token: S.token, p_to: opponent.id, p_game: game });
     let left = CHALLENGE_SECONDS;
@@ -308,6 +355,8 @@ export async function sendChallenge(opponent, game) {
     S.outgoing = { id, close, timer, opponent };
   } catch (e) {
     toast(errorText(e));
+  } finally {
+    challengeBusy = false;
   }
 }
 
@@ -324,31 +373,43 @@ function onOutgoingUpdate(row) {
   if (!S.outgoing || S.outgoing.id !== row.id) return;
   if (row.status === 'accepted' && row.match_id) { cancelOutgoing(false); openMatch(row.match_id); }
   else if (row.status === 'declined') { const n = S.outgoing.opponent.name; cancelOutgoing(false); toast(`${n} hat abgelehnt.`); }
-  else if (row.status === 'cancelled') { cancelOutgoing(false); }
+  else if (row.status === 'cancelled') { const n = S.outgoing.opponent.name; cancelOutgoing(false); toast(`${n} kann gerade nicht.`); }
+}
+
+function dropIncoming() {
+  const inc = S.incoming;
+  if (!inc) return;
+  S.incoming = null;
+  clearInterval(inc.timer);
+  inc.close();
 }
 
 function onIncoming(row) {
   if (row.status !== 'pending') {
-    if (S.incoming && S.incoming.id === row.id) { S.incoming.close(); S.incoming = null; }
+    if (S.incoming && S.incoming.id === row.id) dropIncoming();
     return;
   }
-  if (S.incoming || S.inMatch) return;
+  if (S.handled.has(row.id) || S.incoming || (S.inMatch && !S.matchOver)) return;
   const from = S.players.get(row.from_player);
-  if (!from) { loadPlayers().then(() => onIncoming(row)); return; }
+  if (!from) {
+    loadPlayers().then(() => { if (S.players.has(row.from_player)) onIncoming(row); }).catch(() => {});
+    return;
+  }
   const g = GAMES.find((x) => x.id === row.game) || { icon: '🎮', name: row.game };
-  const age = Math.max(0, (Date.now() + S.timeOffset - Date.parse(row.created_at)) / 1000);
-  let left = Math.max(1, Math.round(CHALLENGE_SECONDS - age));
+  let age = (Date.now() + S.timeOffset - ts(row.created_at)) / 1000;
+  if (!Number.isFinite(age) || age < 0) age = 0;
   if (age > CHALLENGE_SECONDS) return;
+  let left = Math.max(1, Math.round(CHALLENGE_SECONDS - age));
+  S.handled.add(row.id);
+
   const counter = h('span', {}, left);
   const respond = async (accept) => {
-    const inc = S.incoming;
-    if (!inc) return;
-    S.incoming = null;
-    clearInterval(timer);
-    inc.close();
+    if (!S.incoming || S.incoming.id !== row.id) return;
+    dropIncoming();
     try {
       const matchId = await rpc('respond_challenge', { p_token: S.token, p_challenge: row.id, p_accept: accept });
       if (accept && matchId) openMatch(matchId);
+      else if (accept) toast('Das Spiel konnte nicht starten – zu spät oder dein Gegner spielt schon.');
     } catch (e) { toast(errorText(e)); }
   };
   if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
@@ -364,20 +425,21 @@ function onIncoming(row) {
   const timer = setInterval(() => {
     left -= 1;
     counter.textContent = left;
-    if (left <= 0) { clearInterval(timer); if (S.incoming && S.incoming.id === row.id) { S.incoming = null; close(); } }
+    if (left <= 0 && S.incoming && S.incoming.id === row.id) dropIncoming();
   }, 1000);
-  S.incoming = { id: row.id, close };
+  S.incoming = { id: row.id, close, timer };
 }
 
 // Fallback, falls ein Live-Update verloren geht
 async function pollLobby() {
   if (!S.me || document.hidden) return;
+  refreshPlayers();
   try {
     const id = S.me.id;
-    if (!S.inMatch) {
+    if (!S.inMatch || S.matchOver) {
       const { data: act } = await sb.from('matches').select('id').eq('status', 'active')
         .or(`p1.eq.${id},p2.eq.${id}`).limit(1);
-      if (act && act.length) { closeAllModals(); S.incoming = null; if (S.outgoing) cancelOutgoing(false); openMatch(act[0].id); return; }
+      if (act && act.length && act[0].id !== S.inMatch) { openMatch(act[0].id); return; }
       const since = new Date(Date.now() + S.timeOffset - (CHALLENGE_SECONDS + 5) * 1000).toISOString();
       const { data: inc } = await sb.from('challenges').select('*').eq('to_player', id).eq('status', 'pending')
         .gte('created_at', since).order('created_at', { ascending: false }).limit(1);
@@ -408,7 +470,12 @@ function startRealtime() {
     }
     if (S.tab === 'lobby') renderMain();
   });
-  ch.subscribe((status) => { if (status === 'SUBSCRIBED') trackPresence(); });
+  ch.subscribe((status) => {
+    if (status === 'SUBSCRIBED') { S.presenceOk = true; trackPresence(); }
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') S.presenceOk = false;
+    else return;
+    if (S.tab === 'lobby') renderMain();
+  });
   S.lobbyChannel = ch;
 
   S.challengeChannel = sb.channel('challenges-' + S.me.id)
@@ -420,11 +487,11 @@ function startRealtime() {
 }
 
 export function trackPresence() {
-  if (S.lobbyChannel) S.lobbyChannel.track({ status: S.inMatch ? 'playing' : 'lobby' }).catch(() => {});
+  if (S.lobbyChannel) S.lobbyChannel.track({ status: S.inMatch && !S.matchOver ? 'playing' : 'lobby' }).catch(() => {});
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && S.me) { trackPresence(); pollLobby(); }
+  if (!document.hidden && S.me) { trackPresence(); syncClock(); pollLobby(); }
 });
 
 // ---------------------------------------------------------------------
@@ -432,15 +499,23 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------------
 export function openMatch(matchId) {
   if (S.inMatch === matchId) return;
+  if (S.game) { S.game.destroy(); S.game = null; }
+  dropIncoming();
+  if (S.outgoing) cancelOutgoing(false);
   closeAllModals();
-  S.incoming = null;
   S.inMatch = matchId;
+  S.matchOver = false;
   trackPresence();
-  openConnect4(app, matchId, () => {
-    S.inMatch = null;
-    trackPresence();
-    S.tab = 'lobby';
-    renderMain();
+  S.game = openConnect4(app, matchId, {
+    onFinished: () => { S.matchOver = true; trackPresence(); },
+    onExit: () => {
+      S.game = null;
+      S.inMatch = null;
+      S.matchOver = false;
+      trackPresence();
+      S.tab = 'lobby';
+      renderMain();
+    },
   });
 }
 
@@ -452,7 +527,8 @@ async function renderTable(el) {
   const box = h('div', {}, h('p', { class: 'muted' }, 'Lade…'));
   el.append(box);
   const { data, error } = await sb.from('leaderboard').select('*')
-    .order('points', { ascending: false }).order('wins', { ascending: false }).order('games', { ascending: true });
+    .order('points', { ascending: false }).order('wins', { ascending: false })
+    .order('games', { ascending: true }).order('name', { ascending: true });
   box.innerHTML = '';
   if (error) { box.append(h('p', { class: 'error' }, errorText(error))); return; }
   const medal = ['🥇', '🥈', '🥉'];
@@ -460,7 +536,7 @@ async function renderTable(el) {
     h('table', { class: 'board-table' },
       h('thead', {}, h('tr', {}, ['#', 'Spieler', 'Sp', 'S', 'U', 'N', 'Pkt'].map((x) => h('th', {}, x)))),
       h('tbody', {}, data.map((r, i) => h('tr', { class: r.id === S.me.id ? 'mine' : '' },
-        h('td', { class: 'rank' }, medal[i] || `${i + 1}.`),
+        h('td', { class: 'rank' }, (r.points > 0 && medal[i]) || `${i + 1}.`),
         h('td', {}, nameTag(r)),
         h('td', {}, r.games), h('td', {}, r.wins), h('td', {}, r.draws), h('td', {}, r.losses),
         h('td', { class: 'pts' }, r.points))))),
@@ -511,4 +587,5 @@ async function logout() {
   location.reload();
 }
 
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 boot();

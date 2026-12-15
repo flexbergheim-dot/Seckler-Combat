@@ -78,6 +78,8 @@ const ERRORS = {
   column_full: 'Diese Spalte ist voll.',
   match_over: 'Das Spiel ist schon vorbei.',
   unknown_game: 'Dieses Spiel gibt es noch nicht.',
+  bad_column: 'Ungültige Spalte.',
+  unknown_match: 'Dieses Spiel gibt es nicht mehr.',
 };
 
 export function errorText(err) {
@@ -85,4 +87,20 @@ export function errorText(err) {
   for (const [code, text] of Object.entries(ERRORS)) if (msg.includes(code)) return text;
   if (/fetch|network|Failed/i.test(msg)) return 'Keine Verbindung. Bitte Internet prüfen.';
   return 'Fehler: ' + msg;
+}
+
+// Zeitstempel robust einlesen. Die Datenbank liefert je nach Weg
+// "2026-12-15T13:08:00.123456+00:00" oder "2026-12-15T13:08:00.123456+00";
+// das zweite Format versteht nicht jeder Browser (v. a. Safari).
+export function ts(v) {
+  if (v == null || v === '') return NaN;
+  if (typeof v === 'number') return v;
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i.exec(String(v).trim());
+  if (!m) return Date.parse(v);
+  const time = m[2].length === 5 ? m[2] + ':00' : m[2];
+  const frac = m[3] ? (m[3] + '000').slice(0, 4) : '.000';
+  let tz = (m[4] || 'Z').toUpperCase();
+  if (/^[+-]\d{2}$/.test(tz)) tz += ':00';
+  else if (/^[+-]\d{4}$/.test(tz)) tz = tz.slice(0, 3) + ':' + tz.slice(3);
+  return Date.parse(`${m[1]}T${time}${frac}${tz}`);
 }

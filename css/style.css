@@ -185,7 +185,7 @@ h3 { font-size: 1.1rem; }
 .content > .btn.ghost { margin-top: 24px; }
 
 /* Spiel */
-.match { display: flex; flex-direction: column; gap: 10px; min-height: 100vh; }
+.match { display: flex; flex-direction: column; gap: 10px; min-height: 100vh; min-height: 100dvh; }
 .match-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .match-head .side { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .match-head .side:last-child { flex-direction: row-reverse; }
