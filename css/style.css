@@ -229,3 +229,62 @@ h3 { font-size: 1.1rem; }
 .result-overlay .pts { font-size: 1.3rem; font-weight: 800; }
 .result-overlay.win h2 { color: var(--ok); }
 .result-overlay.loss h2 { color: var(--bad); }
+
+/* Gemeinsamer Spielbereich */
+.game-area { display: flex; flex-direction: column; gap: 10px; }
+.link { background: none; border: 0; color: var(--mute); text-decoration: underline; padding: 12px 0 0; font-size: 0.9rem; }
+
+/* Schiffe versenken */
+.bs { display: flex; flex-direction: column; gap: 10px; --mine: #fff; --opp: #888; }
+.bs-help { margin: 0; }
+.bs-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--mute); margin-bottom: 4px; }
+.bs-grid {
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px;
+  border: 3px solid var(--fg); border-radius: 12px; padding: 4px; background: #0b0b0b;
+  width: min(100%, 46vh); margin: 0 auto;
+}
+.bs-grid.small { width: 100%; gap: 2px; padding: 3px; border-width: 2px; border-radius: 8px; }
+.bs-cell {
+  aspect-ratio: 1; border-radius: 4px; background: #1c1c1c; border: 0; padding: 0;
+  position: relative; display: grid; place-items: center; font-weight: 900; line-height: 1; color: #000;
+}
+.bs-grid.small .bs-cell { border-radius: 2px; font-size: 0.6rem; }
+.bs-cell.ship { background: var(--mine); }
+.bs-cell.sel { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px #000; }
+.bs-cell.miss::after { content: ''; width: 24%; height: 24%; border-radius: 50%; background: #8a8a8a; }
+.bs-cell.water::after { content: ''; width: 18%; height: 18%; border-radius: 50%; background: #555; }
+.bs-cell.hit { background: #fff; }
+.bs-cell.hit::after, .bs-cell.sunk::after { content: '✕'; color: #000; font-size: 1.05em; }
+.bs-cell.sunk { background: var(--opp); }
+.bs-cell.ship.hit { background: var(--mine); }
+.bs-cell.ship.sunk { background: var(--mine); opacity: 0.45; }
+.bs-cell.reveal { box-shadow: inset 0 0 0 3px var(--opp); }
+.bs-cell.last { outline: 2px solid #fff; outline-offset: 1px; z-index: 1; }
+.bs-cell.fresh { animation: bs-pop 0.35s ease-out; }
+.bs-cell.pending { background: #444; }
+@keyframes bs-pop { from { transform: scale(0.3); } to { transform: scale(1); } }
+.bs-grid.can-shoot .bs-cell.unknown { background: #262626; cursor: pointer; }
+.bs-grid.can-shoot .bs-cell.unknown:active { background: #555; }
+.bs-grid.can-shoot { border-color: var(--ok); }
+.bs-target { position: relative; }
+.bs-wait {
+  position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px;
+  background: rgba(0, 0, 0, 0.75); border-radius: 12px; font-weight: 700;
+}
+.bs-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.bs-info { display: flex; flex-direction: column; gap: 10px; padding-top: 2px; }
+.bs-fleetrow .bs-label { margin-bottom: 3px; }
+.bs-ships { display: flex; flex-wrap: wrap; gap: 4px; }
+.bs-score { font-weight: 800; }
+
+/* Schiffe im Hafen (zum Setzen) und in der Übersicht */
+.bs-dock { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.bs-ship { display: inline-flex; gap: 2px; padding: 6px; border: 2px solid var(--line); border-radius: 8px; background: none; }
+.bs-ship i { display: block; width: 14px; height: 14px; border-radius: 3px; background: var(--mine); }
+.bs-ship.vert { flex-direction: column; }
+.bs-ship.sel { border-color: #fff; }
+.bs-ship.placed { opacity: 0.3; }
+.bs-ship.mini { padding: 0; border: 0; gap: 1px; }
+.bs-ship.mini i { width: 9px; height: 9px; border-radius: 2px; background: var(--fg); }
+.bs-ship.mini.gone i { background: #333; }
+.bs-ship.mini.gone { position: relative; }

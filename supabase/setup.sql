@@ -1,5 +1,5 @@
 -- =====================================================================
--- Seckler Combat – Datenbank (Etappe 1: Login, Lobby, Tabelle, 4 gewinnt)
+-- Seckler Combat – Datenbank (Login, Lobby, Tabelle, 4 gewinnt, Schiffe versenken)
 -- Komplett in den Supabase "SQL Editor" einfügen und auf "Run" drücken.
 -- Darf beliebig oft ausgeführt werden (Updates einfach erneut ausführen).
 -- =====================================================================
@@ -69,6 +69,14 @@ create table if not exists public.challenges (
   created_at  timestamptz not null default now()
 );
 
+-- Schiffe versenken: die Flotten sind geheim (von außen nicht lesbar)
+create table if not exists private.bs_fleets (
+  match_id  uuid not null references public.matches(id) on delete cascade,
+  player_id uuid not null references public.players(id) on delete cascade,
+  ships     jsonb not null,
+  primary key (match_id, player_id)
+);
+
 -- ---------------------------------------------------------------------
 -- Zugriffsrechte: Lesen ja, Schreiben nur über die Funktionen unten
 -- ---------------------------------------------------------------------
@@ -77,6 +85,7 @@ alter table public.matches    enable row level security;
 alter table public.challenges enable row level security;
 alter table private.player_secrets enable row level security;
 alter table private.sessions       enable row level security;
+alter table private.bs_fleets      enable row level security;
 
 drop policy if exists "read players" on public.players;
 create policy "read players" on public.players for select using (true);
@@ -148,12 +157,21 @@ returns boolean language sql security definer set search_path = public, private 
 $$;
 
 create or replace function private.finish(p_match uuid, p_winner uuid, p_draw boolean, p_reason text)
-returns void language sql security definer set search_path = public, private as $$
+returns void language plpgsql security definer set search_path = public, private as $$
+declare m matches; v_fleets jsonb;
+begin
+  select * into m from matches where id = p_match;
+  if m.game = 'battleship' then
+    -- Am Ende werden beide Flotten aufgedeckt
+    select coalesce(jsonb_object_agg(case when f.player_id = m.p1 then '1' else '2' end, f.ships), '{}'::jsonb)
+      into v_fleets from private.bs_fleets f where f.match_id = p_match;
+    m.state := jsonb_set(m.state, '{fleets}', v_fleets);
+  end if;
   update matches
      set status = 'finished', winner = p_winner, is_draw = p_draw, end_reason = p_reason,
-         finished_at = now(), turn = null, turn_deadline = null
+         finished_at = now(), turn = null, turn_deadline = null, state = m.state
    where id = p_match;
-$$;
+end $$;
 
 -- 4 gewinnt: Brett = 42 Felder (Zeile 0 oben), 0 leer, 1 = Spieler 1, 2 = Spieler 2
 create or replace function private.c4_cell(b jsonb, r int, c int)
@@ -212,12 +230,185 @@ begin
   end if;
 end $$;
 
+-- Schiffe versenken: 8x8 Felder (0..63, Zeile = Feld / 8), Flotte 4-3-3-2-2,
+-- Schiffe gerade, ohne Überlappung und ohne Berührung (auch nicht schräg).
+create or replace function private.bs_valid(p_ships jsonb)
+returns boolean language plpgsql immutable as $$
+declare
+  grid int[] := array_fill(0, array[64]);
+  lens int[]; cells int[]; ship jsonb;
+  k int; n int; j int; i int; r int; c int; dr int; dc int; nr int; nc int;
+begin
+  if p_ships is null or jsonb_typeof(p_ships) <> 'array' or jsonb_array_length(p_ships) <> 5 then return false; end if;
+  for k in 0..4 loop
+    if jsonb_typeof(p_ships->k) <> 'array' then return false; end if;
+  end loop;
+  select array_agg(jsonb_array_length(x.ship) order by jsonb_array_length(x.ship))
+    into lens from jsonb_array_elements(p_ships) as x(ship);
+  if lens <> array[2,2,3,3,4] then return false; end if;
+
+  for k in 0..4 loop
+    ship := p_ships->k;
+    select array_agg(e.v::int order by e.v::int) into cells from jsonb_array_elements_text(ship) as e(v);
+    n := array_length(cells, 1);
+    if cells[1] < 0 or cells[n] > 63 then return false; end if;
+    if cells[n] - cells[1] = n - 1 and cells[1] / 8 = cells[n] / 8 then
+      for j in 2..n loop if cells[j] <> cells[1] + (j - 1) then return false; end if; end loop;
+    else
+      for j in 2..n loop if cells[j] <> cells[1] + 8 * (j - 1) then return false; end if; end loop;
+    end if;
+    for j in 1..n loop
+      if grid[cells[j] + 1] <> 0 then return false; end if;
+      grid[cells[j] + 1] := k + 1;
+    end loop;
+  end loop;
+
+  for i in 0..63 loop
+    if grid[i + 1] > 0 then
+      r := i / 8; c := i % 8;
+      for dr in -1..1 loop
+        for dc in -1..1 loop
+          nr := r + dr; nc := c + dc;
+          if nr between 0 and 7 and nc between 0 and 7
+             and grid[nr * 8 + nc + 1] > 0 and grid[nr * 8 + nc + 1] <> grid[i + 1] then
+            return false;
+          end if;
+        end loop;
+      end loop;
+    end if;
+  end loop;
+  return true;
+exception when others then
+  return false;
+end $$;
+
+-- Zufällige gültige Flotte (wenn jemand die Zeit zum Setzen verpasst)
+create or replace function private.bs_random_fleet()
+returns jsonb language plpgsql volatile as $$
+declare
+  lens int[] := array[4,3,3,2,2];
+  grid int[]; ships jsonb; cells int[];
+  attempt int; t int; len int; j int; x int; r int; c int; dr int; dc int; nr int; nc int;
+  horiz boolean; free boolean; placed boolean; ok boolean;
+begin
+  for attempt in 1..200 loop
+    grid := array_fill(0, array[64]); ships := '[]'::jsonb; ok := true;
+    foreach len in array lens loop
+      placed := false;
+      for t in 1..100 loop
+        horiz := random() < 0.5;
+        if horiz then r := floor(random() * 8)::int; c := floor(random() * (9 - len))::int;
+        else          r := floor(random() * (9 - len))::int; c := floor(random() * 8)::int; end if;
+        cells := array[]::int[];
+        for j in 0..len - 1 loop
+          cells := cells || (case when horiz then r * 8 + c + j else (r + j) * 8 + c end);
+        end loop;
+        free := true;
+        foreach x in array cells loop
+          for dr in -1..1 loop
+            for dc in -1..1 loop
+              nr := x / 8 + dr; nc := x % 8 + dc;
+              if nr between 0 and 7 and nc between 0 and 7 and grid[nr * 8 + nc + 1] <> 0 then free := false; end if;
+            end loop;
+          end loop;
+        end loop;
+        if free then
+          foreach x in array cells loop grid[x + 1] := 1; end loop;
+          ships := ships || jsonb_build_array(to_jsonb(cells));
+          placed := true;
+          exit;
+        end if;
+      end loop;
+      if not placed then ok := false; exit; end if;
+    end loop;
+    if ok then return ships; end if;
+  end loop;
+  raise exception 'fleet_failed';
+end $$;
+
+-- Felder, die Spieler n auf dem gegnerischen Meer schon kennt
+-- (beschossen oder Wasser rund um versenkte Schiffe)
+create or replace function private.bs_known(st jsonb, n text)
+returns int[] language sql immutable as $$
+  select coalesce(array_agg(distinct q.v), '{}'::int[]) from (
+    select e.v::int as v from jsonb_array_elements_text(coalesce(st->('hits' || n), '[]'::jsonb)) as e(v)
+    union all
+    select e.v::int from jsonb_array_elements_text(coalesce(st->('miss' || n), '[]'::jsonb)) as e(v)
+    union all
+    select (sc.cell / 8 + dr) * 8 + (sc.cell % 8 + dc)
+      from (select e.v::int as cell
+              from jsonb_array_elements(coalesce(st->('sunk' || n), '[]'::jsonb)) as s(ship),
+                   jsonb_array_elements_text(s.ship) as e(v)) sc,
+           generate_series(-1, 1) as dr, generate_series(-1, 1) as dc
+     where sc.cell / 8 + dr between 0 and 7 and sc.cell % 8 + dc between 0 and 7
+  ) q;
+$$;
+
+-- Spieler n ist fertig mit Setzen; sind beide fertig, beginnt die Schlacht
+create or replace function private.bs_set_ready(p_match uuid, n text)
+returns void language plpgsql security definer set search_path = public, private as $$
+declare st jsonb;
+begin
+  select state into st from matches where id = p_match;
+  st := jsonb_set(st, array['ready' || n], 'true'::jsonb);
+  st := jsonb_set(st, '{seq}', to_jsonb(coalesce((st->>'seq')::int, 0) + 1));
+  if coalesce((st->>'ready1')::boolean, false) and coalesce((st->>'ready2')::boolean, false) then
+    st := jsonb_set(st, '{phase}', '"battle"'::jsonb);
+    update matches
+       set state = st, turn = case when random() < 0.5 then p1 else p2 end,
+           turn_deadline = now() + interval '20 seconds'
+     where id = p_match;
+  else
+    update matches set state = st where id = p_match;
+  end if;
+end $$;
+
+-- Schuss für den Spieler, der dran ist. Treffer = nochmal, daneben = Gegner ist dran.
+create or replace function private.bs_shot(p_match uuid, p_cell int)
+returns text language plpgsql security definer set search_path = public, private as $$
+declare m matches; n text; target uuid; fleet jsonb; st jsonb; ship jsonb; hits jsonb;
+        is_hit boolean; sunk boolean := false;
+begin
+  select * into m from matches where id = p_match;
+  n := case when m.turn = m.p1 then '1' else '2' end;
+  target := case when n = '1' then m.p2 else m.p1 end;
+  select f.ships into fleet from private.bs_fleets f where f.match_id = p_match and f.player_id = target;
+  st := m.state;
+
+  select x.ship into ship from jsonb_array_elements(fleet) as x(ship) where x.ship @> to_jsonb(p_cell) limit 1;
+  is_hit := ship is not null;
+  if is_hit then
+    hits := coalesce(st->('hits' || n), '[]'::jsonb) || jsonb_build_array(p_cell);
+    st := jsonb_set(st, array['hits' || n], hits);
+    if not exists (select 1 from jsonb_array_elements(ship) as e(cell) where not (hits @> e.cell)) then
+      sunk := true;
+      st := jsonb_set(st, array['sunk' || n], coalesce(st->('sunk' || n), '[]'::jsonb) || jsonb_build_array(ship));
+    end if;
+  else
+    st := jsonb_set(st, array['miss' || n], coalesce(st->('miss' || n), '[]'::jsonb) || jsonb_build_array(p_cell));
+  end if;
+  st := jsonb_set(st, '{last}', jsonb_build_object('by', n::int, 'c', p_cell, 'hit', is_hit, 'sunk', sunk));
+  st := jsonb_set(st, '{seq}', to_jsonb(coalesce((st->>'seq')::int, 0) + 1));
+
+  if is_hit and jsonb_array_length(st->('hits' || n)) >= 14 then
+    update matches set state = st where id = p_match;
+    perform finish(p_match, m.turn, false, 'win');
+    return 'win';
+  end if;
+  update matches
+     set state = st,
+         turn = case when is_hit then m.turn else target end,
+         turn_deadline = now() + interval '20 seconds'
+   where id = p_match;
+  return case when sunk then 'sunk' when is_hit then 'hit' else 'miss' end;
+end $$;
+
 -- "Bin noch da"-Prüfung: merkt sich den Herzschlag, wertet Weggehen, macht ggf. den Zufallszug.
 -- Beide länger als 3 Minuten weg -> abgebrochen (zählt nicht).
 -- Einer länger als 60 Sekunden weg -> wer zuerst weg war, verliert.
 create or replace function private.match_tick(p_match uuid, me uuid, p_autoplay boolean)
 returns void language plpgsql security definer set search_path = public, private as $$
-declare m matches; my_old timestamptz; opp_seen timestamptz; opp uuid; v_col int;
+declare m matches; my_old timestamptz; opp_seen timestamptz; opp uuid; v_col int; n text;
 begin
   select * into m from matches where id = p_match for update;
   if m.id is null or m.status <> 'active' then return; end if;
@@ -238,11 +429,33 @@ begin
   if m.p1 = me then update matches set p1_seen = now() where id = p_match;
   else              update matches set p2_seen = now() where id = p_match; end if;
 
-  if p_autoplay and m.game = 'connect4' and m.turn_deadline < now() - interval '1 second' then
-    -- Zeit abgelaufen: zufälliger Zug für den Spieler, der dran ist
+  if not p_autoplay or m.turn_deadline is null or m.turn_deadline >= now() - interval '1 second' then
+    return;
+  end if;
+  -- Zeit abgelaufen:
+  if m.game = 'connect4' then
+    -- zufälliger Zug für den Spieler, der dran ist
     select c into v_col from generate_series(0, 6) c
      where (m.state->'board'->>c)::int = 0 order by random() limit 1;
     if v_col is not null then perform c4_apply(p_match, v_col); end if;
+  elsif m.game = 'battleship' and m.state->>'phase' = 'setup' then
+    -- wer seine Schiffe noch nicht gesetzt hat, bekommt eine zufällige Flotte
+    if not coalesce((m.state->>'ready1')::boolean, false) then
+      insert into private.bs_fleets (match_id, player_id, ships) values (p_match, m.p1, bs_random_fleet())
+        on conflict (match_id, player_id) do nothing;
+      perform bs_set_ready(p_match, '1');
+    end if;
+    if not coalesce((m.state->>'ready2')::boolean, false) then
+      insert into private.bs_fleets (match_id, player_id, ships) values (p_match, m.p2, bs_random_fleet())
+        on conflict (match_id, player_id) do nothing;
+      perform bs_set_ready(p_match, '2');
+    end if;
+  elsif m.game = 'battleship' and m.turn is not null then
+    -- zufälliger Schuss auf ein noch unbekanntes Feld
+    n := case when m.turn = m.p1 then '1' else '2' end;
+    select c into v_col from generate_series(0, 63) c
+     where not (c = any(bs_known(m.state, n))) order by random() limit 1;
+    if v_col is not null then perform bs_shot(p_match, v_col); end if;
   end if;
 end $$;
 
@@ -312,7 +525,7 @@ create or replace function public.send_challenge(p_token uuid, p_to uuid, p_game
 returns uuid language plpgsql security definer set search_path = public, private as $$
 declare me uuid := private.player_from_token(p_token); v_id uuid;
 begin
-  if p_game not in ('connect4') then raise exception 'unknown_game'; end if;
+  if p_game not in ('connect4', 'battleship') then raise exception 'unknown_game'; end if;
   if p_to = me then raise exception 'self'; end if;
   if not exists (select 1 from players where id = p_to) then raise exception 'unknown_player'; end if;
   perform private.cleanup_stale();
@@ -335,6 +548,7 @@ end $$;
 create or replace function public.respond_challenge(p_token uuid, p_challenge uuid, p_accept boolean)
 returns uuid language plpgsql security definer set search_path = public, private as $$
 declare me uuid := private.player_from_token(p_token); ch challenges; v_match uuid; v_state jsonb;
+        v_turn uuid; v_deadline timestamptz;
 begin
   select * into ch from challenges where id = p_challenge for update;
   if ch.id is null or ch.to_player <> me then raise exception 'unknown_challenge'; end if;
@@ -353,11 +567,21 @@ begin
     return null;
   end if;
 
-  v_state := jsonb_build_object('board', (select jsonb_agg(0) from generate_series(1, 42)), 'last', null);
+  if ch.game = 'battleship' then
+    -- erst 60 Sekunden Schiffe setzen (+ kurz Zeit zum Laden), dann beginnt die Schlacht
+    v_state := jsonb_build_object('phase', 'setup', 'ready1', false, 'ready2', false,
+      'hits1', '[]'::jsonb, 'miss1', '[]'::jsonb, 'sunk1', '[]'::jsonb,
+      'hits2', '[]'::jsonb, 'miss2', '[]'::jsonb, 'sunk2', '[]'::jsonb,
+      'last', null, 'seq', 0);
+    v_turn := null;
+    v_deadline := now() + interval '62 seconds';
+  else
+    v_state := jsonb_build_object('board', (select jsonb_agg(0) from generate_series(1, 42)), 'last', null);
+    v_turn := case when random() < 0.5 then ch.from_player else me end;
+    v_deadline := now() + interval '25 seconds';
+  end if;
   insert into matches (game, p1, p2, turn, turn_deadline, state, ranked)
-  values (ch.game, ch.from_player, me,
-          case when random() < 0.5 then ch.from_player else me end,
-          now() + interval '25 seconds', v_state,
+  values (ch.game, ch.from_player, me, v_turn, v_deadline, v_state,
           private.pair_ranked(ch.from_player, me))
   returning id into v_match;
 
@@ -414,13 +638,71 @@ begin
   perform private.finish(p_match, case when m.p1 = me then m.p2 else m.p1 end, false, 'surrender');
 end $$;
 
+-- Schiffe versenken: eigene Flotte abgeben
+create or replace function public.bs_place(p_token uuid, p_match uuid, p_ships jsonb)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'battleship' then raise exception 'unknown_match'; end if;
+  perform private.match_tick(p_match, me, false);
+  select * into m from matches where id = p_match for update;
+  if m.status <> 'active' then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'match_over');
+  end if;
+  n := case when m.p1 = me then '1' else '2' end;
+  if m.state->>'phase' <> 'setup' or coalesce((m.state->>('ready' || n))::boolean, false) then
+    return json_build_object('match', row_to_json(m), 'now', now());
+  end if;
+  if not private.bs_valid(p_ships) then raise exception 'invalid_fleet'; end if;
+  insert into private.bs_fleets (match_id, player_id, ships) values (p_match, me, p_ships)
+    on conflict (match_id, player_id) do update set ships = excluded.ships;
+  perform private.bs_set_ready(p_match, n);
+  select * into m from matches where id = p_match;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
+-- Schiffe versenken: schießen
+create or replace function public.bs_shoot(p_token uuid, p_match uuid, p_cell int)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'battleship' then raise exception 'unknown_match'; end if;
+  if p_cell is null or p_cell < 0 or p_cell > 63 then raise exception 'bad_cell'; end if;
+  perform private.match_tick(p_match, me, false);
+  select * into m from matches where id = p_match for update;
+  if m.status <> 'active' then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'match_over');
+  end if;
+  if m.state->>'phase' <> 'battle' or m.turn is distinct from me then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'not_your_turn');
+  end if;
+  n := case when m.p1 = me then '1' else '2' end;
+  if p_cell = any(private.bs_known(m.state, n)) then
+    return json_build_object('match', row_to_json(m), 'now', now(), 'error', 'already_shot');
+  end if;
+  perform private.bs_shot(p_match, p_cell);
+  select * into m from matches where id = p_match;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
+-- Schiffe versenken: nur die EIGENE Flotte abrufen (z. B. nach dem Neuladen)
+create or replace function public.bs_my_fleet(p_token uuid, p_match uuid)
+returns jsonb language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token);
+begin
+  return (select f.ships from private.bs_fleets f where f.match_id = p_match and f.player_id = me);
+end $$;
+
 grant usage on schema public to anon, authenticated;
 grant execute on function
   public.register(text, text, text, text), public.login(uuid, text), public.whoami(uuid),
   public.logout(uuid), public.pair_status(uuid, uuid), public.send_challenge(uuid, uuid, text),
   public.cancel_challenge(uuid, uuid), public.respond_challenge(uuid, uuid, boolean),
   public.check_match(uuid, uuid), public.c4_move(uuid, uuid, int), public.surrender(uuid, uuid),
-  public.server_time()
+  public.server_time(), public.bs_place(uuid, uuid, jsonb), public.bs_shoot(uuid, uuid, int),
+  public.bs_my_fleet(uuid, uuid)
 to anon, authenticated;
 
 -- Live-Updates für Spiele und Herausforderungen

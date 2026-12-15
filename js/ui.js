@@ -79,6 +79,10 @@ const ERRORS = {
   match_over: 'Das Spiel ist schon vorbei.',
   unknown_game: 'Dieses Spiel gibt es noch nicht.',
   bad_column: 'Ungültige Spalte.',
+  invalid_fleet: 'Die Aufstellung ist ungültig (1 Feld Abstand!).',
+  already_shot: 'Da hast du schon hingeschossen.',
+  bad_cell: 'Ungültiges Feld.',
+  fleet_failed: 'Die Flotte konnte nicht gesetzt werden.',
   unknown_match: 'Dieses Spiel gibt es nicht mehr.',
 };
 

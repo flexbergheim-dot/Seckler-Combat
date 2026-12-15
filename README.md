@@ -12,3 +12,5 @@ Minispiele für Kollegen, live 1 gegen 1, mit ewiger Tabelle.
 - Max. 3 Wertungsspiele am Stück gegen denselben Gegner. Danach Freundschaftsspiel,
   bis einer von beiden gegen jemand anderen gespielt hat.
 - 20 Sekunden pro Zug (sonst zufälliger Zug), wer länger als 60 Sekunden weg ist, verliert.
+- Schiffe versenken: 8×8 Felder, Flotte 4-3-3-2-2, 1 Feld Abstand, Treffer = nochmal schießen,
+  60 Sekunden zum Setzen (danach setzt die App den Rest zufällig).

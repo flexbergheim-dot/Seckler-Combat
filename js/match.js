@@ -1,0 +1,247 @@
+// Gemeinsamer Rahmen für alle Live-Spiele: Spielerköpfe, Status, Timer,
+// "Gegner ist weg", Ergebnis, Revanche, Herzschlag, Live-Updates, Zurück-Taste.
+// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js).
+import { S, sb, rpc, sendChallenge, loadPlayers } from './app.js';
+import { h, toast, nameTag, errorText, ts } from './ui.js';
+import { TURN_SECONDS, AWAY_SECONDS, GAMES } from './config.js';
+import * as connect4 from './connect4.js';
+import * as battleship from './battleship.js';
+
+const VIEWS = { connect4, battleship };
+
+// Öffnet ein Spiel. Gibt { destroy } zurück.
+export function openGame(root, matchId, { onExit, onFinished }) {
+  let m = null;
+  let view = null;
+  let closed = false;
+  let headDone = false;
+  let triedPlayers = false;
+  let resultShown = false;
+  let fails = 0;
+  let beat = null;
+  let ui = null;
+
+  root.innerHTML = '';
+  const head = h('div', { class: 'match-head' });
+  const tag = h('div', { class: 'match-tag' });
+  const status = h('div', { class: 'match-status' }, 'Lade Spiel…');
+  const timerBar = h('div', { class: 'timer', hidden: true }, h('div', { class: 'timer-fill' }));
+  const away = h('div', { class: 'away', hidden: true });
+  const conn = h('div', { class: 'away', hidden: true }, 'Keine Verbindung… versuche es weiter.');
+  const area = h('div', { class: 'game-area' });
+  const surrenderBtn = h('button', { class: 'btn ghost small', onclick: surrender, hidden: true }, 'Aufgeben');
+  const overlay = h('div', { class: 'result-overlay', hidden: true });
+
+  const screen = h('div', { class: 'screen match' }, head, tag, status, timerBar, away, conn, area,
+    h('div', { class: 'match-foot' }, surrenderBtn), overlay);
+  root.append(screen);
+
+  const serverNow = () => Date.now() + S.timeOffset;
+  const meIs1 = () => m.p1 === S.me.id;
+  const oppId = () => (meIs1() ? m.p2 : m.p1);
+  const playerOf = (id) => S.players.get(id);
+
+  // Werkzeugkasten für die Spiel-Ansichten
+  const ctx = {
+    area,
+    serverNow,
+    playerOf,
+    get me() { return S.me; },
+    get match() { return m; },
+    get opponent() { return m ? playerOf(oppId()) : null; },
+    // Server-Funktion aufrufen, ohne das Ergebnis anzuwenden
+    rpc: (name, args = {}) => rpc(name, { p_token: S.token, p_match: matchId, ...args }),
+    // Spielzug schicken: Ergebnis wird sofort angezeigt, Fehler als Hinweis
+    async call(name, args = {}) {
+      try {
+        const res = await rpc(name, { p_token: S.token, p_match: matchId, ...args });
+        apply(res.match, res.now);
+        if (res.error) toast(errorText(res.error));
+        return res;
+      } catch (e) {
+        toast(errorText(e));
+        refresh();
+        return null;
+      }
+    },
+    rerender: () => { if (!closed && m && view) render(m); },
+  };
+
+  function apply(row, now) {
+    if (closed || !row) return;
+    if (now) { const t = ts(now); if (!Number.isNaN(t)) S.timeOffset = t - Date.now(); }
+    if (m) {
+      // Veraltete Live-Meldungen ignorieren (können nach einer neueren Antwort ankommen)
+      if (m.status !== 'active' && row.status === 'active') return;
+      if (!row.state || typeof row.state !== 'object') row = { ...row, state: m.state };
+      if (view && view.isStale && view.isStale(m, row)) return;
+    }
+    if (!row.state || typeof row.state !== 'object') return;
+    const prev = m;
+    m = row;
+    if (!view) {
+      const mod = VIEWS[m.game];
+      if (!mod) { status.textContent = 'Dieses Spiel kennt die App noch nicht. Bitte neu laden.'; return; }
+      view = mod.createView(ctx);
+    }
+    render(prev);
+  }
+
+  function render(prev) {
+    const p1 = playerOf(m.p1), p2 = playerOf(m.p2);
+    if ((!p1 || !p2) && !triedPlayers) {
+      triedPlayers = true;
+      loadPlayers().then(() => { headDone = false; if (!closed && m) render(m); }).catch(() => {});
+    }
+    screen.style.setProperty('--c1', p1 ? p1.color : '#fff');
+    screen.style.setProperty('--c2', p2 ? p2.color : '#888');
+
+    if (!headDone) {
+      head.innerHTML = '';
+      const side = (p, n) => h('div', { class: 'side' }, view.marker ? view.marker(n) : null, nameTag(p));
+      head.append(side(p1, 1), h('span', { class: 'vs' }, 'VS'), side(p2, 2));
+      const g = GAMES.find((x) => x.id === m.game);
+      tag.textContent = `${g ? g.name + ' · ' : ''}${m.ranked ? 'Wertungsspiel' : 'Freundschaftsspiel – zählt nicht'}`;
+      tag.className = 'match-tag ' + (m.ranked ? '' : 'friendly');
+      headDone = !!(p1 && p2);
+    }
+
+    view.render(m, prev);
+
+    if (m.status === 'active') {
+      status.innerHTML = '';
+      status.append(view.status(m));
+      surrenderBtn.hidden = false;
+    } else {
+      status.textContent = m.status === 'abandoned' ? 'Spiel abgebrochen' : 'Spiel vorbei';
+      timerBar.hidden = true;
+      away.hidden = true;
+      conn.hidden = true;
+      if (beat) { clearInterval(beat); beat = null; }
+      showResult();
+      surrenderBtn.hidden = !view.reviewable;
+    }
+    tick();
+  }
+
+  function tick() {
+    if (closed || !m || m.status !== 'active') return;
+    const deadline = ts(m.turn_deadline);
+    if (!Number.isNaN(deadline)) {
+      const total = (view.timerTotal && view.timerTotal(m)) || TURN_SECONDS;
+      const left = Math.max(0, (deadline - serverNow()) / 1000);
+      timerBar.hidden = false;
+      const fill = timerBar.firstChild;
+      fill.style.width = `${Math.min(100, (left / total) * 100)}%`;
+      fill.classList.toggle('low', left < 6);
+    } else timerBar.hidden = true;
+    if (view.tick) view.tick(m);
+
+    const oppSeen = ts(meIs1() ? m.p2_seen : m.p1_seen);
+    const gone = (serverNow() - oppSeen) / 1000;
+    if (gone > 10) {
+      away.hidden = false;
+      away.textContent = `${playerOf(oppId())?.name || 'Gegner'} ist kurz weg… noch ${Math.max(0, Math.ceil(AWAY_SECONDS - gone))} s, dann hast du gewonnen.`;
+    } else away.hidden = true;
+  }
+
+  async function refresh() {
+    if (closed) return;
+    try {
+      const res = await rpc('check_match', { p_token: S.token, p_match: matchId });
+      fails = 0;
+      conn.hidden = true;
+      apply(res.match, res.now);
+    } catch (e) {
+      if (/unknown_match|not_logged_in/.test(e.message)) { toast(errorText(e)); exit(); return; }
+      fails += 1;
+      if (fails >= 2 && m && m.status === 'active') conn.hidden = false;
+    }
+  }
+
+  async function surrender() {
+    if (!confirm('Wirklich aufgeben? Dein Gegner gewinnt dann.')) return;
+    try { await rpc('surrender', { p_token: S.token, p_match: matchId }); } catch (e) { toast(errorText(e)); }
+    refresh();
+  }
+
+  function showResult() {
+    if (resultShown) return;
+    resultShown = true;
+    onFinished && onFinished();
+    const me = S.me.id;
+    const opp = playerOf(oppId());
+    const friendly = 'Freundschaftsspiel – zählt nicht';
+    let title, cls, text;
+    if (m.status === 'abandoned') { title = 'ABGEBROCHEN'; cls = 'draw'; text = 'Beide waren zu lange weg – zählt nicht'; }
+    else if (m.is_draw) { title = 'UNENTSCHIEDEN'; cls = 'draw'; text = m.ranked ? '+1 Punkt' : friendly; }
+    else if (m.winner === me) { title = 'SIEG!'; cls = 'win'; text = m.ranked ? '+3 Punkte' : friendly; }
+    else { title = 'NIEDERLAGE'; cls = 'loss'; text = m.ranked ? '0 Punkte' : friendly; }
+    const reasons = {
+      left: m.winner === me ? `${opp?.name || 'Dein Gegner'} war zu lange weg.` : 'Du warst zu lange weg.',
+      surrender: m.winner === me ? `${opp?.name || 'Dein Gegner'} hat aufgegeben.` : 'Du hast aufgegeben.',
+    };
+    const game = m.game;
+    const close = () => { overlay.hidden = true; };
+    overlay.innerHTML = '';
+    overlay.className = 'result-overlay ' + cls;
+    overlay.append(h('div', { class: 'result-box' },
+      h('h2', {}, title),
+      reasons[m.end_reason] ? h('p', {}, reasons[m.end_reason]) : null,
+      h('p', { class: 'pts' }, text),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn ghost', onclick: () => exit() }, 'Zur Lobby'),
+        opp ? h('button', { class: 'btn', onclick: () => { exit(); sendChallenge(opp, game); } }, 'Revanche') : null),
+      view.reviewable ? h('button', { class: 'link', onclick: close }, 'Spielfeld ansehen') : null));
+    const delay = (view.resultDelay && view.resultDelay(m)) ?? 300;
+    setTimeout(() => { if (!closed) overlay.hidden = false; }, delay);
+    // nach "Spielfeld ansehen" kommt man über diesen Knopf zurück zum Ergebnis
+    if (view.reviewable) {
+      surrenderBtn.removeEventListener('click', surrender);
+      surrenderBtn.textContent = 'Ergebnis zeigen';
+      surrenderBtn.addEventListener('click', () => { overlay.hidden = false; });
+    }
+  }
+
+  // Zurück-Taste (Android): während des Spiels nicht versehentlich die App verlassen
+  if (history.state && history.state.sc === 'match') history.replaceState({ sc: 'match' }, '');
+  else history.pushState({ sc: 'match' }, '');
+  const onPop = () => {
+    if (closed) return;
+    if (m && m.status === 'active') {
+      history.pushState({ sc: 'match' }, '');
+      toast('Zum Verlassen erst „Aufgeben“ tippen.');
+    } else exit(true);
+  };
+  window.addEventListener('popstate', onPop);
+
+  // Live-Updates + Herzschlag alle 3 Sekunden + Anzeige-Takt
+  const channel = sb.channel('match-' + matchId)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'matches', filter: `id=eq.${matchId}` },
+      (p) => apply(p.new))
+    .subscribe();
+  beat = setInterval(refresh, 3000);
+  ui = setInterval(tick, 250);
+  const onVis = () => { if (!document.hidden) refresh(); };
+  document.addEventListener('visibilitychange', onVis);
+  refresh();
+
+  function destroy() {
+    if (closed) return;
+    closed = true;
+    if (beat) clearInterval(beat);
+    clearInterval(ui);
+    document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('popstate', onPop);
+    sb.removeChannel(channel);
+  }
+
+  function exit(fromBackButton) {
+    if (closed) return;
+    destroy();
+    if (!fromBackButton && history.state && history.state.sc === 'match') history.back();
+    onExit();
+  }
+
+  return { destroy };
+}

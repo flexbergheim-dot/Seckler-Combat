@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, COLORS, GAMES, CHALLENGE_SECONDS } from './config.js';
 import { h, toast, modal, closeAllModals, nameTag, logo, errorText, ts } from './ui.js';
-import { openConnect4 } from './connect4.js';
+import { openGame } from './match.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -506,7 +506,7 @@ export function openMatch(matchId) {
   S.inMatch = matchId;
   S.matchOver = false;
   trackPresence();
-  S.game = openConnect4(app, matchId, {
+  S.game = openGame(app, matchId, {
     onFinished: () => { S.matchOver = true; trackPresence(); },
     onExit: () => {
       S.game = null;
