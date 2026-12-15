@@ -5,9 +5,12 @@ import { h, nameTag, ts } from './ui.js';
 const CATS = {
   klo: ['🚽', 'Körper & Klo'],
   sex: ['❤️', 'Liebe & Sex'],
-  tiere: ['🐾', 'Tiere'],
+  peinlich: ['🙈', 'Peinlich!'],
+  party: ['🍻', 'Party & Alkohol'],
+  umfrage: ['📊', 'Umfragen'],
   essen: ['🍔', 'Essen & Trinken'],
   kurios: ['🤯', 'Kurioses & Rekorde'],
+  tiere: ['🐾', 'Tiere'], // gibt es nicht mehr, steht aber noch in alten Spielen
 };
 const LETTERS = ['A', 'B', 'C', 'D'];
 const SECONDS = { intro: 7, question: 15, reveal: 8 };
