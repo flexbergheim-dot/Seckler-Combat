@@ -2,6 +2,7 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY, COLORS, GAMES, CHALLENGE_SECONDS } from './config.js';
 import { h, toast, modal, closeAllModals, nameTag, logo, errorText, ts } from './ui.js';
 import { openGame } from './match.js';
+import { openInvite } from './invite.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -311,6 +312,7 @@ function renderLobby(el) {
           ? h('button', { class: 'btn small', onclick: () => pickGame(p) }, 'Fordern')
           : h('span', { class: 'muted small' }, st ? 'im Spiel' : 'offline'));
     })) : h('p', { class: 'muted' }, 'Noch keine anderen Spieler registriert.'),
+    h('button', { class: 'btn ghost invite-btn', onclick: openInvite }, 'Kollegen einladen'),
   );
 }
 

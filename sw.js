@@ -1,5 +1,5 @@
 // Offline-Hülle: immer zuerst das Neueste aus dem Netz, sonst aus dem Speicher
-const CACHE = 'seckler-combat-v6';
+const CACHE = 'seckler-combat-v7';
 
 self.addEventListener('install', () => self.skipWaiting());
 

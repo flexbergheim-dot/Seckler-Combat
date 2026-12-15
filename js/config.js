@@ -2,6 +2,9 @@
 export const SUPABASE_URL = 'https://zfgqgifenrbhzfaqlkyn.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_LJCP5icNBL-kUxRXl8f8KA_RYdKKUy0';
 
+// Adresse der App (für den QR-Code und zum Teilen)
+export const APP_URL = 'https://flexbergheim-dot.github.io/Seckler-Combat/';
+
 // 8 Farbtöne × 3 Helligkeiten – jede Farbe kann nur einmal vergeben werden
 export const COLORS = [
   ['Rot',    ['#FFB3B3', '#FF6B6B', '#F03E3E']],

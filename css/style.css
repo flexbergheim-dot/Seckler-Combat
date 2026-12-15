@@ -375,3 +375,13 @@ h3 { font-size: 1.1rem; }
 .jp-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: 1.25rem; line-height: 1; }
 .jp-mark.op { opacity: 0.5; transition: left 0.3s linear; }
 .jp-mark.me { z-index: 1; }
+
+/* Kollegen einladen */
+.invite-btn { margin-top: 20px; }
+.invite .qr { width: min(240px, 68vw); margin: 4px auto 0; padding: 6px; background: #fff; border-radius: 12px; }
+.invite .qr svg { display: block; width: 100%; height: auto; }
+.invite .btn-row { flex-direction: column; }
+.invite-link {
+  margin: 10px 0 0; text-align: center; font-size: 0.85rem; color: var(--mute);
+  overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
+}
