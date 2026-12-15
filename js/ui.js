@@ -84,6 +84,9 @@ const ERRORS = {
   bad_cell: 'Ungültiges Feld.',
   fleet_failed: 'Die Flotte konnte nicht gesetzt werden.',
   unknown_match: 'Dieses Spiel gibt es nicht mehr.',
+  too_late: 'Zu spät – die Zeit war schon um.',
+  bad_answer: 'Ungültige Antwort.',
+  quiz_unavailable: 'Keine Quiz-Fragen gefunden – bitte das Datenbank-Update ausführen.',
 };
 
 export function errorText(err) {

@@ -1,13 +1,14 @@
 // Gemeinsamer Rahmen für alle Live-Spiele: Spielerköpfe, Status, Timer,
 // "Gegner ist weg", Ergebnis, Revanche, Herzschlag, Live-Updates, Zurück-Taste.
-// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js).
+// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js).
 import { S, sb, rpc, sendChallenge, loadPlayers } from './app.js';
 import { h, toast, nameTag, errorText, ts } from './ui.js';
 import { TURN_SECONDS, AWAY_SECONDS, GAMES } from './config.js';
 import * as connect4 from './connect4.js';
 import * as battleship from './battleship.js';
+import * as quiz from './quiz.js';
 
-const VIEWS = { connect4, battleship };
+const VIEWS = { connect4, battleship, quiz };
 
 // Öffnet ein Spiel. Gibt { destroy } zurück.
 export function openGame(root, matchId, { onExit, onFinished }) {
@@ -65,6 +66,8 @@ export function openGame(root, matchId, { onExit, onFinished }) {
       }
     },
     rerender: () => { if (!closed && m && view) render(m); },
+    // sofort beim Server nachfragen (z. B. wenn eine Frist abgelaufen ist)
+    refresh: () => refresh(),
   };
 
   function apply(row, now) {
@@ -127,7 +130,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
   function tick() {
     if (closed || !m || m.status !== 'active') return;
     const deadline = ts(m.turn_deadline);
-    if (!Number.isNaN(deadline)) {
+    if (!Number.isNaN(deadline) && (!view.showTimer || view.showTimer(m))) {
       const total = (view.timerTotal && view.timerTotal(m)) || TURN_SECONDS;
       const left = Math.max(0, (deadline - serverNow()) / 1000);
       timerBar.hidden = false;
@@ -186,16 +189,17 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     overlay.innerHTML = '';
     overlay.className = 'result-overlay ' + cls;
     overlay.append(h('div', { class: 'result-box' },
-      h('h2', {}, title),
+      h('h2', { class: title.length > 6 ? 'long' : null }, title),
       reasons[m.end_reason] ? h('p', {}, reasons[m.end_reason]) : null,
       h('p', { class: 'pts' }, text),
+      view.resultInfo ? h('p', { class: 'muted' }, view.resultInfo(m)) : null,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn ghost', onclick: () => exit() }, 'Zur Lobby'),
         opp ? h('button', { class: 'btn', onclick: () => { exit(); sendChallenge(opp, game); } }, 'Revanche') : null),
-      view.reviewable ? h('button', { class: 'link', onclick: close }, 'Spielfeld ansehen') : null));
+      view.reviewable ? h('button', { class: 'link', onclick: close }, view.reviewLabel || 'Spielfeld ansehen') : null));
     const delay = (view.resultDelay && view.resultDelay(m)) ?? 300;
     setTimeout(() => { if (!closed) overlay.hidden = false; }, delay);
-    // nach "Spielfeld ansehen" kommt man über diesen Knopf zurück zum Ergebnis
+    // nach "Spielfeld ansehen" / "Fragen ansehen" kommt man über diesen Knopf zurück zum Ergebnis
     if (view.reviewable) {
       surrenderBtn.removeEventListener('click', surrender);
       surrenderBtn.textContent = 'Ergebnis zeigen';

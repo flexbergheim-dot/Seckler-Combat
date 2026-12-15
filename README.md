@@ -14,3 +14,6 @@ Minispiele für Kollegen, live 1 gegen 1, mit ewiger Tabelle.
 - 20 Sekunden pro Zug (sonst zufälliger Zug), wer länger als 60 Sekunden weg ist, verliert.
 - Schiffe versenken: 8×8 Felder, Flotte 4-3-3-2-2, 1 Feld Abstand, Treffer = nochmal schießen,
   60 Sekunden zum Setzen (danach setzt die App den Rest zufällig).
+- Quiz-Duell: 7 Fragen, beide gleichzeitig, je 15 Sekunden, 4 Antworten. Mehr richtige Antworten
+  gewinnt, Gleichstand = unentschieden. Die Fragen stehen codiert am Ende von `supabase/setup.sql`
+  (Base64-JSON), damit man die Antworten nicht aus Versehen liest.
