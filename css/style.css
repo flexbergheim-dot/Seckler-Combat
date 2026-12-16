@@ -413,6 +413,12 @@ h3 { font-size: 1.1rem; }
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .jp-canvas { display: block; border-radius: 10px; background: #fbfaf6; touch-action: none; }
+/* Solange ein Hüpf-Rennen offen ist, bleibt die Seite fest: kein Wischen, Mitziehen oder Zoomen
+   (Knöpfe gehen weiter). Der Ergebnis-Kasten darf selbst scrollen, falls er höher als der Bildschirm ist. */
+html.jp-lock { overflow: hidden; overscroll-behavior: none; }
+html.jp-lock .match { touch-action: none; }
+html.jp-lock .result-overlay { overflow-y: auto; touch-action: pan-y; }
+html.jp-lock .result-overlay .result-box { margin: auto; }
 .jp-bar { width: 100%; max-width: 100%; padding: 0 16px 0 10px; }
 .jp-track { position: relative; height: 28px; }
 .jp-track::before {

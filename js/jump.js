@@ -64,6 +64,9 @@ export function createView(ctx) {
   const bar = h('div', { class: 'jp-bar' }, track);
   const root = h('div', { class: 'jp' }, bar, canvas);
   ctx.area.append(root);
+  // Solange das Rennen offen ist, darf die Seite nicht verrutschen (kein Wischen, kein Mitziehen)
+  document.documentElement.classList.add('jp-lock');
+  window.scrollTo(0, 0);
   const g = canvas.getContext('2d');
   const statusEl = h('span', {}, 'Gleich geht’s los …');
 
@@ -84,7 +87,6 @@ export function createView(ctx) {
   let lastPosSent = -1;
   let lastHeightSent = -1;
   let lastPoll = 0;
-  let lastFit = 0;
   let behind = 0;           // Sekunden deutlich hinten (für den Booster)
   let size = { w: 0, h: 0, k: 1, dpr: 1 };
   const msgs = [];          // { text, until, lines }
@@ -244,15 +246,16 @@ export function createView(ctx) {
   document.addEventListener('visibilitychange', onVisible);
 
   // ---------- Größe: auf jedem Handy derselbe Ausschnitt (100 × 160), so groß wie möglich ----------
+  // Läuft in jedem Bild: wird oben etwas höher (Namen, zweizeiliger Hinweis, „Gegner ist weg“),
+  // wird das Spielfeld sofort kleiner, damit die Seite nie höher als der Bildschirm ist.
   function fit() {
-    lastFit = performance.now();
     const scr = root.closest('.screen');
     const foot = scr && scr.querySelector('.match-foot');
     const pad = scr ? parseFloat(getComputedStyle(scr).paddingBottom) || 0 : 24;
     const below = (foot ? foot.offsetHeight : 34) + 10 + pad + 2;
     const top = canvas.getBoundingClientRect().top + (window.scrollY || 0);
     const availW = root.clientWidth || 300;
-    const availH = Math.max(240, window.innerHeight - top - below);
+    const availH = Math.max(120, window.innerHeight - top - below);
     const w = Math.floor(Math.min(availW, (availH * E.W) / E.VIEW_H));
     const hgt = Math.floor((w * E.VIEW_H) / E.W);
     const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -296,7 +299,9 @@ export function createView(ctx) {
       }
     }
     lastFrame = now;
-    if (now - lastFit > 400) fit();
+    fit();
+    // hat doch etwas die Seite verschoben: sofort zurück nach oben
+    if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
     draw(t, now);
     updateBar();
   }
@@ -1053,6 +1058,7 @@ export function createView(ctx) {
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', release);
       document.removeEventListener('visibilitychange', onVisible);
+      document.documentElement.classList.remove('jp-lock');
       if (AUTO) delete window.__jump;
     },
   };

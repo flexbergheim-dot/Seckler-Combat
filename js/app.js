@@ -809,6 +809,7 @@ export function openMatch(matchId) {
       refreshStatus();
     },
   });
+  window.scrollTo(0, 0); // Spiel immer von oben zeigen (auch wenn die Lobby gerade runtergescrollt war)
 }
 
 async function logout() {
