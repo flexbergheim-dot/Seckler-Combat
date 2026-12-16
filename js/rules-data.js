@@ -3,7 +3,7 @@
 
 export const GENERAL = [
   'Sieg 3 Punkte · Unentschieden 1 · Niederlage 0.',
-  'Höchstens 3 Wertungsspiele hintereinander gegen denselben Kollegen. Danach sind es Freundschaftsspiele (zählen nicht), bis einer von euch gegen jemand anderen gespielt hat.',
+  'Höchstens 3 Wertungsspiele hintereinander gegen denselben Kollegen. Danach sind es Freundschaftsspiele (zählen nicht) – bis einer von euch gegen jemand anderen gespielt hat oder um 0 Uhr ein neuer Tag beginnt. Ein Spiel über Mitternacht zählt noch zum alten Tag.',
   'Gespielt wird live: Wer die App länger als 60 Sekunden verlässt, verliert. Sind beide länger als 3 Minuten weg, wird das Spiel abgebrochen und zählt nicht.',
   '„Aufgeben“ zählt als Niederlage.',
   'Pro Spiel kannst du 3 Emojis schicken, dazu 1 mit der Einladung und 1 nach dem Spiel.',

@@ -357,10 +357,26 @@ begin
   return v;
 end $$;
 
--- 3er-Regel: max. 3 gewertete Spiele am Stück gegen denselben Gegner.
--- Zurückgesetzt, sobald einer von beiden gegen jemand anderen gespielt hat.
-create or replace function private.pair_ranked(a uuid, b uuid)
-returns boolean language plpgsql security definer set search_path = public, private as $$
+-- 3er-Regel: höchstens 3 Wertungsspiele am Stück gegen denselben Gegner, danach Freundschaftsspiele.
+-- Die Zählung fängt neu an, sobald einer von beiden gegen jemand anderen gespielt hat,
+-- und jeden Tag um 0 Uhr (deutsche Zeit). Ein Spiel zählt zu dem Tag, an dem es gestartet wurde.
+-- Ändern: Anzahl in pair_limit(), Uhrzeit in pair_reset_hour() – und den Text in js/rules-data.js.
+create or replace function private.pair_limit()
+returns int language sql immutable as $$ select 3 $$;
+
+create or replace function private.pair_reset_hour()
+returns int language sql immutable as $$ select 0 $$;   -- 0 = Mitternacht, 4 = 4 Uhr morgens …
+
+-- Beginn des laufenden Spieltags (deutsche Zeit, Sommer- und Winterzeit)
+create or replace function private.pair_day_start(p_at timestamptz default now())
+returns timestamptz language sql stable set search_path = public, private as $$
+  select (date_trunc('day', (p_at at time zone 'Europe/Berlin') - make_interval(hours => private.pair_reset_hour()))
+          + make_interval(hours => private.pair_reset_hour())) at time zone 'Europe/Berlin';
+$$;
+
+-- Wie viele Spiele A und B seit dem letzten Neustart der Zählung gegeneinander hatten
+create or replace function private.pair_count(a uuid, b uuid)
+returns int language plpgsql security definer set search_path = public, private as $$
 declare t timestamptz; n int;
 begin
   select greatest(
@@ -372,9 +388,15 @@ begin
   select count(*) into n from matches
    where status = 'finished'
      and ((p1 = a and p2 = b) or (p1 = b and p2 = a))
-     and finished_at > t;
-  return n < 3;
+     and finished_at > t
+     and created_at >= private.pair_day_start();
+  return n;
 end $$;
+
+create or replace function private.pair_ranked(a uuid, b uuid)
+returns boolean language sql security definer set search_path = public, private as $$
+  select private.pair_count(a, b) < private.pair_limit();
+$$;
 
 -- Verwaiste Spiele aufräumen (beide länger als 3 Minuten weg)
 create or replace function private.cleanup_stale()
@@ -1148,6 +1170,17 @@ begin
   return private.pair_ranked(private.player_from_token(p_token), p_other);
 end $$;
 
+-- 3er-Regel für die Anzeige: gegen jeden Kollegen „Wertungsspiel 2 von 3“ bzw. Freundschaftsspiel
+create or replace function public.pair_infos(p_token uuid)
+returns jsonb language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); lim int := private.pair_limit();
+begin
+  return jsonb_build_object('limit', lim, 'reset_hour', private.pair_reset_hour(), 'players',
+    coalesce((select jsonb_object_agg(x.id, jsonb_build_object('ranked', x.n < lim, 'next', x.n + 1))
+                from (select p.id, private.pair_count(me, p.id) as n
+                        from players p where p.id <> me and p.deleted_at is null) x), '{}'::jsonb));
+end $$;
+
 -- Einladung zu einem Spiel, optional mit einem eigenen Emoji (p_item = shop_items.id)
 drop function if exists public.send_challenge(uuid, uuid, text);
 create or replace function public.send_challenge(p_token uuid, p_to uuid, p_game text, p_item int default null)
@@ -1787,7 +1820,7 @@ end $$;
 grant usage on schema public to anon, authenticated;
 grant execute on function
   public.register(text, text, text, text), public.login(uuid, text), public.whoami(uuid),
-  public.logout(uuid), public.pair_status(uuid, uuid),
+  public.logout(uuid), public.pair_status(uuid, uuid), public.pair_infos(uuid),
   public.cancel_challenge(uuid, uuid), public.respond_challenge(uuid, uuid, boolean),
   public.check_match(uuid, uuid), public.c4_move(uuid, uuid, int), public.surrender(uuid, uuid),
   public.server_time(), public.bs_place(uuid, uuid, jsonb), public.bs_shoot(uuid, uuid, int),

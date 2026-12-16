@@ -21,14 +21,18 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji
 - Emojis im Shop hinzufügen, rausnehmen, Preise ändern: in der App unter Menü → Admin → Shop verwalten
 - Season starten (Name, Motto, Farbe, letzter Tag, 3 Season-Emojis, Sieger-Emoji): Menü → Admin
 - Regeln und Tutorials: `js/rules-data.js`
+- 3er-Regel (Anzahl, Uhrzeit für den neuen Tag): `private.pair_limit()` und `private.pair_reset_hour()`
+  in `supabase/setup.sql`, dazu den Regeltext in `js/rules-data.js`
 - Tabs: Liste `TABS` oben in `js/app.js`
 - Aussehen: `css/style.css` (Farben ganz oben)
 - Admin festlegen: im Supabase SQL Editor bei der eigenen Zeile in `players` `is_admin` auf `true` setzen
 
 ## Regeln
 - Sieg 3 · Unentschieden 1 · Niederlage 0
-- Max. 3 Wertungsspiele am Stück gegen denselben Gegner. Danach Freundschaftsspiel,
-  bis einer von beiden gegen jemand anderen gespielt hat.
+- Max. 3 Wertungsspiele am Stück gegen denselben Gegner. Danach Freundschaftsspiel, bis einer von
+  beiden gegen jemand anderen gespielt hat oder um 0 Uhr (deutsche Zeit) ein neuer Tag beginnt.
+  Ein Spiel zählt zu dem Tag, an dem es gestartet wurde. Im Spielen-Fenster, in der Gegner-Liste
+  und in der Einladung steht vorher „Wertungsspiel 2 von 3“ bzw. „Freundschaftsspiel“.
 - 20 Sekunden pro Zug (sonst zufälliger Zug), wer länger als 60 Sekunden weg ist, verliert.
   Sind beide länger als 3 Minuten weg, wird das Spiel abgebrochen.
 - 4 gewinnt: 7×6 Felder, wer anfängt, entscheidet der Zufall.

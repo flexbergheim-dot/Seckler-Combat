@@ -495,9 +495,13 @@ export async function challengeDialog({ opponent = null, game = null } = {}) {
         }, h('span', { class: 'game-icon' }, g.icon), h('span', {}, g.name), g.ready ? null : h('small', {}, 'bald')))),
     ));
     try {
-      const ranked = await rpc('pair_status', { p_token: S.token, p_other: opponent.id });
-      info.textContent = ranked ? 'Wertungsspiel – zählt für die Tabelle' : 'Freundschaftsspiel – 3er-Limit erreicht. Spiel erst gegen jemand anderen, dann zählt es wieder.';
-      info.className = 'center ' + (ranked ? 'ok' : 'warn');
+      const all = await pairInfos();
+      const p = all.players[opponent.id];
+      info.textContent = !p ? ''
+        : p.ranked ? `Wertungsspiel ${p.next} von ${all.limit} – zählt für die Tabelle`
+        : `Freundschaftsspiel – ${all.limit}er-Limit erreicht. Es zählt wieder ab ${all.reset_hour} Uhr `
+          + 'oder sobald einer von euch gegen jemand anderen gespielt hat.';
+      info.className = 'center ' + (p && p.ranked ? 'ok' : 'warn');
     } catch (e) { info.textContent = ''; }
     return;
   }
@@ -507,15 +511,35 @@ export async function challengeDialog({ opponent = null, game = null } = {}) {
   const others = livePlayers().filter((p) => p.id !== S.me.id && canChallenge(p))
     .sort((a, b) => a.name.localeCompare(b.name));
   let close = null;
+  const tags = new Map();   // pro Kollege: „Wertung 2/3“ bzw. „Freundschaft“
   close = modal(h('div', {},
     h('h3', { class: 'center' }, `${g.icon} ${g.name}`),
     h('p', { class: 'muted center' }, others.length ? 'Gegen wen?' : 'Gerade ist niemand online.'),
     others.length ? emoBox : null,
     others.length
-      ? h('div', { class: 'game-list' }, others.map((p) =>
-          h('button', { class: 'game-btn', onclick: () => go(p, game, close) }, nameTag(p))))
+      ? h('div', { class: 'game-list' }, others.map((p) => {
+          const tag = h('small', {});
+          tags.set(p.id, tag);
+          return h('button', { class: 'game-btn', onclick: () => go(p, game, close) }, nameTag(p), tag);
+        }))
       : h('button', { class: 'btn ghost', onclick: () => { close(); openInvite(); } }, 'Kollegen einladen'),
   ));
+  if (!others.length) return;
+  try {
+    const all = await pairInfos();
+    for (const [id, tag] of tags) {
+      const p = all.players[id];
+      if (!p) continue;
+      tag.textContent = p.ranked ? `Wertung ${p.next}/${all.limit}` : 'Freundschaft';
+      tag.className = p.ranked ? 'ok' : 'warn';
+    }
+  } catch (e) { /* dann eben ohne */ }
+}
+
+// 3er-Regel (siehe supabase/setup.sql): gegen jeden Kollegen „Wertungsspiel 2 von 3“ bzw. Freundschaftsspiel
+// → { limit: 3, reset_hour: 0, players: { <id>: { ranked: true, next: 2 } } }
+function pairInfos() {
+  return rpc('pair_infos', { p_token: S.token });
 }
 
 let challengeBusy = false;
@@ -602,10 +626,12 @@ function onIncoming(row) {
   };
   if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
   closeMenu();
+  const rankLine = h('p', { class: 'rank-line small' });
   const close = modal(h('div', { class: 'center' },
     h('p', { class: 'big-emoji' }, from.emoji),
     h('h3', {}, nameTag(from), ' fordert dich heraus!'),
     h('p', {}, `${g.icon} ${g.name}`),
+    rankLine,
     row.emoji ? h('p', { class: 'invite-gift' }, h('span', { class: `gift-emoji t${row.emoji_tier || 1}` }, row.emoji)) : null,
     h('p', { class: 'countdown' }, counter),
     h('div', { class: 'btn-row' },
@@ -619,6 +645,12 @@ function onIncoming(row) {
     if (left <= 0 && S.incoming && S.incoming.id === row.id) dropIncoming();
   }, 1000);
   S.incoming = { id: row.id, close, timer };
+  pairInfos().then((all) => {
+    const p = all.players[from.id];
+    if (!p) return;
+    rankLine.textContent = p.ranked ? `Wertungsspiel ${p.next} von ${all.limit}` : 'Freundschaftsspiel – zählt nicht';
+    rankLine.className = 'rank-line small ' + (p.ranked ? 'ok' : 'warn');
+  }).catch(() => {});
 }
 
 // Fallback, falls ein Live-Update verloren geht

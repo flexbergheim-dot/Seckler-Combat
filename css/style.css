@@ -761,3 +761,8 @@ textarea.input { resize: vertical; font: inherit; }
   .tut-svg * { animation: none !important; }
 }
 .admin-item > .muted.small { white-space: nowrap; font-size: 0.72rem; }
+
+/* 3er-Regel: „Wertungsspiel 2 von 3“ in der Einladung und in der Gegner-Liste */
+.rank-line { min-height: 1.3em; margin: -0.6em 0 0.6em; font-weight: 700; }
+.game-btn small.ok { color: var(--ok); }
+.game-btn small.warn { color: var(--warn); }
