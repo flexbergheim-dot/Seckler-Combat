@@ -21,6 +21,7 @@ const LEDGER = {
   place: 'Season-Platz',
   buy: 'Emoji gekauft',
   reset: 'Neustart mit Season 1',
+  egg: 'Easter Egg gefunden 🥚',
 };
 
 export async function renderShop(el) {

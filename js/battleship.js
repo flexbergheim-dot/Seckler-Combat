@@ -61,6 +61,13 @@ export function randomFleet(keep) {
   return null;
 }
 
+// Das Flaggschiff (das längste Schiff) trägt eine kleine Sansibar-Flagge – auf seinem 2. Feld
+const FLAG_LEN = Math.max(...FLEET);
+function flagCell(ships) {
+  const ship = (ships || []).find((x) => Array.isArray(x) && x.length === FLAG_LEN);
+  return ship ? ship.slice().sort((a, b) => a - b)[1] : -1;
+}
+
 export function createView(ctx) {
   const root = h('div', { class: 'bs' });
   ctx.area.append(root);
@@ -106,7 +113,7 @@ export function createView(ctx) {
     dockBtns = FLEET.map((len, k) => h('button', {
       class: 'bs-ship', 'aria-label': `${len}er-Schiff`,
       onclick: () => { selected = k; updateSetup(); },
-    }, Array.from({ length: len }, () => h('i'))));
+    }, Array.from({ length: len }, (_, j) => h('i', { class: len === FLAG_LEN && j === 1 ? 'flag' : null }))));
     readyBtn = h('button', { class: 'btn', onclick: () => submit(false) }, 'Fertig');
     root.append(
       h('p', { class: 'hint center bs-help' }, 'Schiff unten antippen, dann aufs Feld tippen. Nochmal aufs Schiff tippen = drehen.'),
@@ -122,9 +129,10 @@ export function createView(ctx) {
   function updateSetup() {
     const owner = new Map();
     layout.forEach((s, k) => s.cells && s.cells.forEach((x) => owner.set(x, k)));
+    const fc = flagCell(layout.map((s) => s.cells));
     setupCells.forEach((b, i) => {
       const k = owner.has(i) ? owner.get(i) : -1;
-      const cls = 'bs-cell' + (k >= 0 ? ' ship' : '') + (k >= 0 && k === selected ? ' sel' : '');
+      const cls = 'bs-cell' + (k >= 0 ? ' ship' : '') + (k >= 0 && k === selected ? ' sel' : '') + (i === fc ? ' flag' : '');
       if (b.className !== cls) b.className = cls;
     });
     dockBtns.forEach((b, k) => {
@@ -241,6 +249,7 @@ export function createView(ctx) {
     const revealShips = m.status !== 'active' && s.fleets && Array.isArray(s.fleets[op]) ? s.fleets[op] : [];
     const reveal = new Set(revealShips.flat());
     const seenBefore = ps ? new Set([...listOf(ps, 'hits' + me), ...listOf(ps, 'miss' + me)]) : null;
+    const oppFlag = flagCell([...sunkShips, ...revealShips]);   // erst zu sehen, wenn es versenkt ist (oder am Ende)
     oppCells.forEach((b, i) => {
       let cls = 'bs-cell';
       if (sunk.has(i)) cls += ' sunk';
@@ -248,6 +257,7 @@ export function createView(ctx) {
       else if (miss.has(i)) cls += ' miss';
       else if (water.has(i)) cls += ' water';
       else cls += reveal.has(i) ? ' unknown reveal' : ' unknown';
+      if (i === oppFlag) cls += ' flag';
       if (last && last.by === me && last.c === i) cls += ' last';
       if (seenBefore && (hits.has(i) || miss.has(i)) && !seenBefore.has(i)) cls += ' fresh';
       if (b.className !== cls) b.className = cls;
@@ -261,9 +271,11 @@ export function createView(ctx) {
     const oSunkShips = listOf(s, 'sunk' + op);
     const oSunk = new Set(oSunkShips.flat());
     const oWater = waterAround(oSunkShips);
+    const myFlag = flagCell(fleet);
     myCells.forEach((d, i) => {
       let cls = 'bs-cell';
       if (mine.has(i)) cls += ' ship';
+      if (i === myFlag) cls += ' flag';
       if (oSunk.has(i)) cls += ' sunk';
       else if (oHits.has(i)) cls += ' hit';
       else if (oMiss.has(i)) cls += ' miss';

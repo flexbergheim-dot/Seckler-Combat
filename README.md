@@ -16,6 +16,8 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji
 - `js/rules.js`, `js/tutorial-art.js`: Spielregeln-Tab, Tutorials und ihre Bilder
 - `js/practice.js`: Hüpf-Rennen alleine üben (zählt nicht)
 - `js/emojis.js`: großes Emoji in der Mitte, Emoji-Regen, Emoji-Auswahl
+- `js/brand.js`: Sansibar-Grafiken – Säbel, Schriftzug, die eigenen Emojis ⚔️ (Säbel) und 🏴‍☠️ (Flagge)
+  und die kleinen Verstecke in den Spielen; `icons/`: App-Symbole
 
 ## Später ändern
 - Emojis im Shop hinzufügen, rausnehmen, Preise ändern: in der App unter Menü → Admin → Shop verwalten
@@ -25,6 +27,8 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji
   in `supabase/setup.sql`, dazu den Regeltext in `js/rules-data.js`
 - Tabs: Liste `TABS` oben in `js/app.js`
 - Aussehen: `css/style.css` (Farben ganz oben)
+- Eigene Emojis (welches Zeichen durch welches Bild ersetzt wird): Liste `CUSTOM_EMOJIS` in `js/brand.js`
+- Kleines Geheimnis: `eggTap` in `js/app.js` und `public.easter_egg` in `supabase/setup.sql`
 - Admin festlegen: im Supabase SQL Editor bei der eigenen Zeile in `players` `is_admin` auf `true` setzen
 
 ## Regeln

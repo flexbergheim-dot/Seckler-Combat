@@ -34,11 +34,14 @@ h3 { font-size: 1.1rem; }
 .warn { color: var(--warn); }
 .spacer { flex: 1; }
 
-/* Logo */
+/* Logo (Sansibar-Säbel) und Startseite */
 .logo { color: var(--fg); }
 .logo svg { width: 100%; height: 100%; display: block; }
-.logo.big { width: 150px; height: 150px; margin: 0 auto; }
-.logo.small { width: 34px; height: 34px; }
+.logo.small { width: 38px; height: 25px; flex: none; }
+.lockup { width: min(300px, 82vw); margin: 6px auto 4px; color: var(--fg); }
+.lockup svg { display: block; width: 100%; height: auto; }
+/* Eigene Emojis (⚔️ Säbel, 🏴‍☠️ Flagge): Farbe = Schriftfarbe, also weiß auf Schwarz und schwarz auf Weiß */
+.cemo { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -0.22em; overflow: visible; }
 
 /* Buttons */
 .btn {
@@ -58,7 +61,6 @@ h3 { font-size: 1.1rem; }
 /* Screens */
 .screen { padding: calc(16px + var(--safe-top)) 18px calc(24px + var(--safe-bottom)); max-width: 520px; width: 100%; margin: 0 auto; }
 .welcome { display: flex; flex-direction: column; gap: 18px; padding-top: calc(40px + var(--safe-top)); }
-.title { text-align: center; font-size: 2.6rem; line-height: 1; font-weight: 900; letter-spacing: 0.12em; margin: 0; }
 
 .player-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
 .player-tile {
@@ -115,7 +117,12 @@ h3 { font-size: 1.1rem; }
   display: flex; align-items: center; gap: 10px;
   padding: calc(10px + var(--safe-top)) 18px 10px; border-bottom: 2px solid var(--fg);
 }
-.brand { font-weight: 900; letter-spacing: 0.14em; flex: 1; }
+.brand {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  background: none; border: 0; padding: 4px 0; color: var(--fg); touch-action: manipulation;
+}
+.wordmark { flex: 0 1 158px; min-width: 0; display: block; }
+.wordmark svg { display: block; width: 100%; height: auto; }
 .me { font-size: 1.6rem; }
 .content { flex: 1; padding: 8px 18px calc(90px + var(--safe-bottom)); max-width: 520px; width: 100%; margin: 0 auto; }
 .tabbar {
@@ -201,9 +208,16 @@ h3 { font-size: 1.1rem; }
 
 .c4 {
   --gap: 5px;
+  position: relative;
   display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--gap);
-  border: 3px solid var(--fg); border-radius: 14px; padding: var(--gap); background: #0b0b0b;
+  border: 3px solid var(--fg); border-radius: 14px; padding: var(--gap) var(--gap) 20px; background: #0b0b0b;
 }
+/* Säbel unten ins Brett geprägt (kaum zu sehen) */
+.c4-mark {
+  position: absolute; left: 50%; bottom: 3px; width: 22px; transform: translateX(-50%); pointer-events: none;
+  color: #191919; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.08)) drop-shadow(0 -1px 0 #000);
+}
+.c4-mark svg { display: block; width: 100%; height: auto; }
 .c4-col { display: flex; flex-direction: column; gap: var(--gap); background: none; border: 0; padding: 0; border-radius: 8px; }
 .c4.my-turn .c4-col:active { background: #222; }
 .c4-cell { aspect-ratio: 1; border-radius: 50%; background: #1d1d1d; position: relative; overflow: hidden; }
@@ -263,6 +277,15 @@ h3 { font-size: 1.1rem; }
 .bs-cell.last { outline: 2px solid #fff; outline-offset: 1px; z-index: 1; }
 .bs-cell.fresh { animation: bs-pop 0.35s ease-out; }
 .bs-cell.pending { background: #444; }
+/* Flaggschiff: kleine Sansibar-Flagge (das ✕ für Treffer bleibt obendrauf) */
+.bs-cell.flag::before {
+  content: ''; position: absolute; inset: 8%; pointer-events: none;
+  background-image: var(--sc-flag); background-size: contain; background-position: center; background-repeat: no-repeat;
+}
+.bs-cell.flag::after { position: relative; z-index: 1; }
+/* getroffen/versenkt: Flagge klein in die Ecke, damit man das ✕ sieht */
+.bs-cell.flag.hit::before, .bs-cell.flag.sunk::before { inset: 4% 48% 48% 4%; }
+.bs-ship i.flag { background-image: var(--sc-flag); background-size: 100%; background-position: center; background-repeat: no-repeat; }
 @keyframes bs-pop { from { transform: scale(0.3); } to { transform: scale(1); } }
 .bs-grid.can-shoot .bs-cell.unknown { background: #262626; cursor: pointer; }
 .bs-grid.can-shoot .bs-cell.unknown:active { background: #555; }
@@ -311,6 +334,12 @@ h3 { font-size: 1.1rem; }
 .qz-card {
   border: 2px solid var(--line); border-radius: 16px; padding: 14px; background: var(--card);
   display: flex; flex-direction: column; gap: 10px;
+  position: relative; isolation: isolate;
+}
+/* Wasserzeichen: Sansibar-Säbel ganz blass hinter der Frage */
+.qz-card::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.08;
+  background-image: var(--sc-watermark); background-repeat: no-repeat; background-position: right 12px top 10px; background-size: 38% auto;
 }
 .qz-cat { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--mute); }
 .qz-q { font-size: 1.2rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; hyphenate-limit-chars: 10 4 4; }
@@ -570,6 +599,7 @@ textarea.input { resize: vertical; font: inherit; }
   100% { transform: translate(-50%, -62%) scale(0.92); opacity: 0; }
 }
 .rx-drop { position: absolute; top: -60px; line-height: 1; animation: rx-fall var(--fall, 2s) var(--delay, 0s) ease-in both; }
+.rx-pop.compact, .rx-drop.compact { color: #111; }   /* Hüpf-Rennen: heller Hintergrund → schwarze Säbel */
 @keyframes rx-fall {
   0% { transform: translateY(0) rotate(0); opacity: 0; }
   10% { opacity: 1; }

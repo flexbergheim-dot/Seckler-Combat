@@ -1,5 +1,5 @@
 // 4 gewinnt – Spielansicht (Rahmen, Timer usw. kommen aus match.js)
-import { h, toast, nameTag } from './ui.js';
+import { h, toast, nameTag, LOGO_SVG } from './ui.js';
 
 const ROWS = 6, COLS = 7;
 const stones = (b) => (b || []).reduce((n, v) => n + (v ? 1 : 0), 0);
@@ -34,6 +34,8 @@ export function createView(ctx) {
     }
     boardEl.append(col);
   }
+  // kaum sichtbar ins Brett geprägt: die Sansibar-Säbel
+  boardEl.append(h('div', { class: 'c4-mark', 'aria-hidden': 'true', html: LOGO_SVG }));
   ctx.area.append(boardEl);
 
   async function move(col) {

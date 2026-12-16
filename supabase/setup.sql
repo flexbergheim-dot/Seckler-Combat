@@ -165,7 +165,8 @@ create table if not exists public.owned_emojis (
 
 -- Token-Konto: jede Gutschrift/Ausgabe eine Zeile; Kontostand = Summe.
 -- kind: starter, wins (je 5 Siege), streak (je 3 Siege am Stück), losses (je 10 Niederlagen),
---       place (Season-Platz 1–3), buy (Emoji gekauft), reset (Neustart mit Season 1)
+--       place (Season-Platz 1–3), buy (Emoji gekauft), reset (Neustart mit Season 1),
+--       egg (Easter Egg gefunden: einmal in der Beta, einmal ab Season 1)
 create table if not exists public.token_ledger (
   id         bigserial primary key,
   player_id  uuid not null references public.players(id) on delete cascade,
@@ -1642,6 +1643,21 @@ begin
   return json_build_object('reaction', row_to_json(r), 'left', v_max - v_used - 1);
 end $$;
 
+-- Kleines Geheimnis (Easter Egg, siehe eggTap in js/app.js): 1 Token – einmal in der Beta und
+-- einmal ab Season 1 (nach dem Token-Neustart). Danach gibt es nur noch den Säbel-Regen.
+create or replace function public.easter_egg(p_token uuid)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); v_new int; v_bal int;
+begin
+  perform private.season_tick();
+  insert into token_ledger (player_id, amount, kind, ref)
+  values (me, 1, 'egg', 'epoch:' || private.epoch_num())
+  on conflict (player_id, kind, ref) do nothing;
+  get diagnostics v_new = row_count;
+  select coalesce(sum(amount), 0) into v_bal from token_ledger where player_id = me;
+  return json_build_object('found', v_new > 0, 'tokens', v_bal);
+end $$;
+
 -- ---------------------------------------------------------------------
 -- Admin (nur Spieler mit is_admin; Gefährliches zusätzlich mit seiner PIN)
 -- ---------------------------------------------------------------------
@@ -1829,7 +1845,7 @@ grant execute on function
   public.jump_item(uuid, uuid, int, text), public.jump_finish(uuid, uuid, int),
   public.send_challenge(uuid, uuid, text, int), public.quiz_go(uuid, uuid, int), public.app_status(uuid),
   public.h2h(uuid, uuid), public.change_pin(uuid, text, text), public.buy_item(uuid, int),
-  public.send_reaction(uuid, uuid, int),
+  public.send_reaction(uuid, uuid, int), public.easter_egg(uuid),
   public.admin_start_season(uuid, text, text, text, text, date, text, jsonb),
   public.admin_update_season(uuid, text, text, text), public.admin_delete_player(uuid, text, uuid),
   public.admin_reset_pin(uuid, uuid, text), public.admin_announce(uuid, text),

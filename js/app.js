@@ -3,7 +3,7 @@ import { COLORS, GAMES, CHALLENGE_SECONDS } from './config.js';
 import { h, add, toast, modal, closeAllModals, nameTag, logo, errorText, ts, hasCrown, crownHolder, leftText } from './ui.js';
 import {
   S, sb, rpc, on, loadPlayers, playersAge, livePlayers, loadStatus, loadSeasons, loadAnnouncement,
-  loadShop, seasonByNum, lastSeason,
+  loadShop, seasonByNum, lastSeason, setTokens,
 } from './core.js';
 import { openGame } from './match.js';
 import { openInvite } from './invite.js';
@@ -12,7 +12,8 @@ import { renderProfile, changePin } from './profile.js';
 import { renderRules, renderGamePage, maybeTutorial } from './rules.js';
 import { renderShop } from './shop.js';
 import { renderAdmin } from './admin.js';
-import { emojiRow, showReaction } from './emojis.js';
+import { emojiRow, showReaction, emojiRain } from './emojis.js';
+import { LOCKUP_SVG, WORDMARK_SVG, installBrand } from './brand.js';
 
 // für ältere Teile, die noch hier importieren
 export { S, sb, rpc, loadPlayers };
@@ -37,6 +38,7 @@ const PAGES = {
 // Start
 // ---------------------------------------------------------------------
 async function boot() {
+  installBrand();
   try {
     await loadPlayers();
   } catch (e) { showOffline(); return; }
@@ -53,11 +55,13 @@ async function boot() {
   else showWelcome();
 }
 
+// Startseite: Säbel, SECKLER COMBAT, SYLT
+const lockup = () => h('h1', { class: 'lockup', html: LOCKUP_SVG });
+
 function showOffline() {
   app.innerHTML = '';
   app.append(h('div', { class: 'screen welcome' },
-    logo('logo big'),
-    h('h1', { class: 'title' }, 'SECKLER', h('br'), 'COMBAT'),
+    lockup(),
     h('p', { class: 'center' }, 'Keine Verbindung zum Server.'),
     h('p', { class: 'muted center small' }, 'Prüfe dein Internet. Klappt es länger nicht, sag dem Admin Bescheid.'),
     h('button', { class: 'btn', onclick: () => { app.innerHTML = ''; boot(); } }, 'Nochmal versuchen')));
@@ -90,8 +94,7 @@ function showWelcome() {
   app.innerHTML = '';
   const list = livePlayers();
   app.append(h('div', { class: 'screen welcome' },
-    logo('logo big'),
-    h('h1', { class: 'title' }, 'SECKLER', h('br'), 'COMBAT'),
+    lockup(),
     list.length
       ? h('div', {},
           h('p', { class: 'muted center' }, 'Wer bist du?'),
@@ -318,12 +321,32 @@ export function renderMain() {
 
 function topbar() {
   return h('header', { class: 'topbar' },
-    logo('logo small'),
-    h('span', { class: 'brand' }, 'SECKLER COMBAT'),
+    h('button', { class: 'brand', type: 'button', 'aria-label': 'Seckler Combat', onclick: eggTap },
+      logo('logo small'), h('span', { class: 'wordmark', html: WORDMARK_SVG })),
     h('button', { class: 'token-pill', type: 'button', onclick: () => goTab('shop'), 'aria-label': 'Deine Tokens' },
       '🪙 ', h('b', { class: 'token-num' }, S.tokens ?? '–')),
     h('button', { class: 'me-btn', type: 'button', onclick: openMenu, 'aria-label': 'Menü' },
       S.me.emoji, hasCrown(S.me.id) ? h('span', { class: 'me-crown' }, '👑') : null));
+}
+
+// Kleines Geheimnis: 5× schnell auf das Logo oben links tippen → Säbel-Regen (nur auf dem eigenen Handy).
+// Beim ersten Mal gibt es 1 Token (einmal in der Beta und einmal ab Season 1), den Regen gibt es immer.
+const EGG = { taps: 5, ms: 2500 };
+let eggTimes = [];
+async function eggTap() {
+  const now = Date.now();
+  eggTimes = eggTimes.filter((t) => now - t < EGG.ms).concat(now);
+  if (eggTimes.length < EGG.taps) return;
+  eggTimes = [];
+  emojiRain('⚔️', 4);
+  if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+  try {
+    const r = await rpc('easter_egg', { p_token: S.token });
+    if (r && r.found) {
+      setTokens(r.tokens);
+      toast('🥚 Easter Egg gefunden! +1 🪙');
+    }
+  } catch (e) { /* der Regen klappt auch ohne Verbindung */ }
 }
 
 function updateMyCrown() {

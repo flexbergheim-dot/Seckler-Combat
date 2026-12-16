@@ -37,6 +37,11 @@ export function showReaction({ emoji, tier = 1, from = null, compact = false }) 
   if (navigator.vibrate && t >= 3 && !compact) navigator.vibrate(60);
 }
 
+// Nur der Regen, ohne großes Emoji (nur auf dem eigenen Handy)
+export function emojiRain(emoji, tier = 4) {
+  rain(getLayer(), emoji, Math.max(3, Math.min(4, Number(tier) || 4)), false);
+}
+
 function rain(L, emoji, t, compact) {
   const n = Math.round(RAIN[t] * (compact ? 0.45 : 1));
   for (let i = 0; i < n; i++) {

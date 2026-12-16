@@ -1,4 +1,5 @@
 // Kleine Helfer für die Oberfläche
+import { LOGO_SVG } from './brand.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -121,7 +122,8 @@ export function leftText(ms) {
 }
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-export const LOGO_SVG = `<svg viewBox="-110 -110 220 220" aria-hidden="true"><defs><g id="sab" fill="currentColor"><path d="M -5 38 C -6 -10 -2 -58 13 -98 C 9 -66 7 -26 6 38 Z"/><path d="M 1 -60 C 3 -30 3 0 2 34" stroke="#000" stroke-width="1.6" fill="none"/><rect x="-24" y="37" width="48" height="7" rx="3.5"/><rect x="-5" y="44" width="10" height="34" rx="3"/><path d="M 22 44 C 32 60 24 80 8 84" stroke="currentColor" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="0" cy="85" r="7"/></g></defs><use href="#sab" transform="translate(0 -4) rotate(38)"/><use href="#sab" transform="translate(0 -4) scale(-1 1) rotate(38)"/></svg>`;
+// Sansibar-Säbel (Grafik in brand.js)
+export { LOGO_SVG };
 
 export function logo(cls = 'logo') {
   return h('div', { class: cls, html: LOGO_SVG });

@@ -3,7 +3,8 @@
 // Strecke und Physik stecken in jump-engine.js. Die Figur des Gegners kommt live über einen
 // Funk-Kanal; hakt der, gibt es den Fortschritt und die Störaktionen trotzdem über den Server.
 import { sb } from './core.js';
-import { h, ts, LOGO_SVG } from './ui.js';
+import { h, ts } from './ui.js';
+import { sabresImage, SABRES_RATIO, raceFlagImage, customEmojiImage, customEmojiFoot } from './brand.js';
 import * as E from './jump-engine.js';
 
 const STEP = 1 / 120;                 // Rechenschritt der Physik (s)
@@ -37,16 +38,6 @@ const secs = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
 function clock(t) {
   const s = Math.max(0, Math.floor(t));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-let logoImg = null;
-function logoImage() {
-  if (!logoImg) {
-    logoImg = new Image();
-    logoImg.src = 'data:image/svg+xml;charset=utf-8,' +
-      encodeURIComponent(LOGO_SVG.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" style="color:#111" '));
-  }
-  return logoImg;
 }
 
 export function createView(ctx) {
@@ -392,13 +383,13 @@ export function createView(ctx) {
         g.fillStyle = (i + j) % 2 ? INK : '#fff';
         g.fillRect(i * cw, y - (j + 1) * ch, cw + 0.5, ch);
       }
-      const img = logoImage();
-      if (img.complete && img.naturalWidth) g.drawImage(img, w / 2 - 8 * k, y - 25 * k, 16 * k, 16 * k);
+      const img = sabresImage(INK), sw = 20 * k, sh = sw * SABRES_RATIO;
+      if (img) g.drawImage(img, w / 2 - sw / 2, y - 9 * k - sh, sw, sh);
       g.fillStyle = INK;
       g.font = `900 ${5 * k}px ${TEXT_FONT}`;
       g.textAlign = 'center';
       g.textBaseline = 'alphabetic';
-      g.fillText('ZIEL', w / 2, y - 27 * k);
+      g.fillText('ZIEL', w / 2, y - 11 * k - sh);
     }
 
     // Plattformen
@@ -573,16 +564,18 @@ export function createView(ctx) {
       g.fillText('START', 3 * k, y + 3 * k);
       return;
     }
-    // Fahne mit Nummer
-    const fx = w - 9 * k;
-    g.lineWidth = 0.8 * k;
-    g.beginPath(); g.moveTo(fx, y); g.lineTo(fx, y - 15 * k); g.stroke();
-    g.beginPath(); g.moveTo(fx, y - 15 * k); g.lineTo(fx - 9 * k, y - 11.5 * k); g.lineTo(fx, y - 8 * k); g.closePath(); g.fill();
-    g.fillStyle = '#fff';
+    // Sansibar-Fahne (Mast rechts, weht nach links), darunter die Nummer
+    const fx = w - 9 * k, img = raceFlagImage(), s = 16 * k;
+    if (img) g.drawImage(img, fx - 0.86 * s, y - 0.98 * s, s, s);
+    else {
+      g.lineWidth = 0.8 * k;
+      g.beginPath(); g.moveTo(fx, y); g.lineTo(fx, y - 15 * k); g.stroke();
+      g.beginPath(); g.moveTo(fx, y - 15 * k); g.lineTo(fx - 9 * k, y - 11.5 * k); g.lineTo(fx, y - 8 * k); g.closePath(); g.fill();
+    }
     g.font = `900 ${3.4 * k}px ${TEXT_FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(String(p.k), fx - 3.2 * k, y - 11.4 * k);
+    g.fillText(String(p.k), fx - 0.43 * s, y - 2.3 * k);
   }
 
   function drawPlat(p, X, Y, k, tt) {
@@ -629,6 +622,8 @@ export function createView(ctx) {
   }
 
   function emoji(e, X, Y, px) {
+    const img = customEmojiImage(e, INK);
+    if (img) { g.drawImage(img, X - px / 2, Y - customEmojiFoot(e) * px, px, px); return; }
     g.font = `${px}px ${EMOJI_FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
@@ -638,11 +633,12 @@ export function createView(ctx) {
 
   function edgeMark(e, X, Y, arrow, k) {
     g.globalAlpha = 0.6;
-    g.font = `${6 * k}px ${EMOJI_FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = INK;
-    g.fillText(e, X, Y);
+    const img = customEmojiImage(e, INK);
+    if (img) g.drawImage(img, X - 3 * k, Y - 3 * k, 6 * k, 6 * k);
+    else { g.font = `${6 * k}px ${EMOJI_FONT}`; g.fillText(e, X, Y); }
     g.font = `900 ${3 * k}px ${TEXT_FONT}`;
     g.fillText(arrow, X, Y + (arrow === '▲' ? -5 : 5) * k);
     g.globalAlpha = 1;
