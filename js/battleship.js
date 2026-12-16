@@ -1,6 +1,6 @@
 // Schiffe versenken – Spielansicht (Rahmen, Timer usw. kommen aus match.js)
 // 8×8 Felder (0..63, Zeile = Feld / 8), Flotte 4-3-3-2-2, 1 Feld Abstand, Treffer = nochmal.
-import { h, toast, nameTag, ts } from './ui.js';
+import { h, toast, nameTag, ts, beerIcon } from './ui.js';
 
 export const N = 8;
 export const FLEET = [4, 3, 3, 2, 2];
@@ -84,7 +84,7 @@ export function createView(ctx) {
 
   // DOM-Referenzen
   let setupGrid, setupCells = [], dockBtns = [], readyBtn;
-  let oppGrid, oppCells = [], myCells = [], waitEl, infoEl;
+  let oppGrid, oppCells = [], myCells = [], waitEl, infoEl, bottleHint, bottleEls = null;
 
   const meN = () => (ctx.match.p1 === ctx.me.id ? 1 : 2);
   const oppN = () => 3 - meN();
@@ -217,9 +217,14 @@ export function createView(ctx) {
     }
     waitEl = h('div', { class: 'bs-wait', hidden: true });
     infoEl = h('div', { class: 'bs-info' });
+    bottleEls = null;
+    // Bierflasche (in etwa jedem 2. Spiel): versteckt, auf beiden Meeren im selben Feld
+    bottleHint = h('p', { class: 'bottle-hint', hidden: true },
+      beerIcon(), ' Eine Bierflasche ist versteckt: Wer ihr Feld zuerst beschießt, bekommt +1 Bier.');
     root.append(
       h('div', { class: 'bs-label' }, 'Gegnerisches Meer'),
       h('div', { class: 'bs-target' }, oppGrid, waitEl),
+      bottleHint,
       h('div', { class: 'bs-bottom' },
         h('div', { class: 'bs-mine' }, h('div', { class: 'bs-label' }, 'Deine Flotte'), myGrid),
         infoEl));
@@ -250,6 +255,18 @@ export function createView(ctx) {
     const reveal = new Set(revealShips.flat());
     const seenBefore = ps ? new Set([...listOf(ps, 'hits' + me), ...listOf(ps, 'miss' + me)]) : null;
     const oppFlag = flagCell([...sunkShips, ...revealShips]);   // erst zu sehen, wenn es versenkt ist (oder am Ende)
+    // Bierflasche: das Feld kennt die App erst, wenn sie geschnappt ist (oder am Ende)
+    const bt = s.bottle && typeof s.bottle === 'object' ? s.bottle : null;
+    const bCell = bt && Number.isInteger(bt.cell) ? bt.cell : -1;
+    if (bCell >= 0 && !bottleEls) {
+      bottleEls = [oppCells[bCell], myCells[bCell]].filter(Boolean).map((c) => {
+        const e = beerIcon('beer bs-beer', 'Bierflasche');
+        c.append(e);
+        return e;
+      });
+    }
+    if (bottleEls) bottleEls.forEach((e) => e.classList.toggle('missed', bt.by == null));
+    bottleHint.hidden = !bt || bCell >= 0 || m.status !== 'active' || s.phase !== 'battle';
     oppCells.forEach((b, i) => {
       let cls = 'bs-cell';
       if (sunk.has(i)) cls += ' sunk';
@@ -260,6 +277,7 @@ export function createView(ctx) {
       if (i === oppFlag) cls += ' flag';
       if (last && last.by === me && last.c === i) cls += ' last';
       if (seenBefore && (hits.has(i) || miss.has(i)) && !seenBefore.has(i)) cls += ' fresh';
+      if (i === bCell) cls += ' beer-cell';
       if (b.className !== cls) b.className = cls;
     });
     oppGrid.classList.toggle('can-shoot', canShoot(m));
@@ -281,6 +299,7 @@ export function createView(ctx) {
       else if (oMiss.has(i)) cls += ' miss';
       else if (oWater.has(i) && !mine.has(i)) cls += ' water';
       if (last && last.by === op && last.c === i) cls += ' last';
+      if (i === bCell) cls += ' beer-cell';
       if (d.className !== cls) d.className = cls;
     });
     if (ps && listOf(s, 'hits' + op).length > listOf(ps, 'hits' + op).length && navigator.vibrate) navigator.vibrate(80);

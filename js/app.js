@@ -1,14 +1,14 @@
 // Seckler Combat – Start, Anmeldung, Hauptbereich (Lobby + Tabs), Herausforderungen, Live-Verbindung
 import { COLORS, GAMES, CHALLENGE_SECONDS } from './config.js';
-import { h, add, toast, modal, closeAllModals, nameTag, logo, errorText, ts, hasCrown, crownHolder, leftText } from './ui.js';
+import { h, add, toast, modal, closeAllModals, nameTag, logo, errorText, ts, hasCrown, crownHolder, leftText, beerIcon } from './ui.js';
 import {
-  S, sb, rpc, on, loadPlayers, playersAge, livePlayers, loadStatus, loadSeasons, loadAnnouncement,
+  S, sb, rpc, on, loadPlayers, playersAge, livePlayers, loadStatus, loadSeasons, loadAnnouncement, loadRenames,
   loadShop, seasonByNum, lastSeason, setTokens,
 } from './core.js';
 import { openGame } from './match.js';
 import { openInvite } from './invite.js';
 import { renderTable, checkSeasonEvents } from './table.js';
-import { renderProfile, changePin } from './profile.js';
+import { renderProfile, changePin, editProfile } from './profile.js';
 import { renderRules, renderGamePage, maybeTutorial } from './rules.js';
 import { renderShop } from './shop.js';
 import { renderAdmin } from './admin.js';
@@ -80,7 +80,7 @@ async function syncClock() {
 // Spielerliste im Hintergrund auffrischen (neue Kollegen tauchen ohne Neustart auf)
 async function refreshPlayers(force = false) {
   if (!force && playersAge() < 30000) return;
-  const sig = () => [...S.players.values()].map((p) => p.id + (p.deleted_at ? 'x' : '')).sort().join();
+  const sig = () => [...S.players.values()].map((p) => [p.id, p.name, p.emoji, p.color, p.deleted_at ? 'x' : ''].join('|')).sort().join();
   const before = sig();
   try { await loadPlayers(); } catch (e) { return; }
   if (S.me && S.me.deleted_at) { localStorage.removeItem('sc_token'); location.reload(); return; }
@@ -225,7 +225,7 @@ async function showRegister() {
       // Siegerehrungen und Season-Starts von vorher nicht nachträglich zeigen
       try { localStorage.setItem('sc_joined', String(Date.now())); } catch { /* egal */ }
       enterApp();
-      toast('Willkommen bei Seckler Combat! Du hast 3 🪙 Startgeschenk.');
+      toast(['Willkommen bei Seckler Combat! Du hast 3 Bier Startgeschenk ', beerIcon()], 4000);
     } catch (e) {
       err.textContent = errorText(e);
       btn.disabled = false;
@@ -268,7 +268,7 @@ function enterApp() {
   loadShop().catch(() => {});
 }
 
-// Tokens, Admin, Season und Ankündigung auffrischen
+// Bier, Admin, Season und Ankündigung auffrischen
 let statusBusy = false;
 export async function refreshStatus() {
   if (!S.me || statusBusy) return;
@@ -283,8 +283,12 @@ export async function refreshStatus() {
     }
     await loadStatus();
     const annChanged = await loadAnnouncement();
-    if (annChanged && lobbyVisible()) renderMain();
-    checkSeasonEvents();
+    // jemand hat Name oder Emoji geändert: Spielerliste gleich mit auffrischen
+    const renChanged = await loadRenames().catch(() => false);
+    if (renChanged) await loadPlayers().catch(() => {});
+    if ((annChanged || renChanged) && lobbyVisible()) renderMain();
+    // erst Siegerehrung / Season-Start, danach die Ankündigung als Pop-up
+    if (!(await checkSeasonEvents())) showAnnouncement();
   } catch (e) {
     // Anmeldung gilt nicht mehr (PIN woanders geändert oder vom Admin zurückgesetzt): zurück zum Start
     if (/not_logged_in/.test(String(e && e.message)) && !S.inMatch) {
@@ -323,14 +327,14 @@ function topbar() {
   return h('header', { class: 'topbar' },
     h('button', { class: 'brand', type: 'button', 'aria-label': 'Seckler Combat', onclick: eggTap },
       logo('logo small'), h('span', { class: 'wordmark', html: WORDMARK_SVG })),
-    h('button', { class: 'token-pill', type: 'button', onclick: () => goTab('shop'), 'aria-label': 'Deine Tokens' },
-      '🪙 ', h('b', { class: 'token-num' }, S.tokens ?? '–')),
+    h('button', { class: 'token-pill', type: 'button', onclick: () => goTab('shop'), 'aria-label': 'Dein Bier' },
+      beerIcon(), h('b', { class: 'token-num' }, S.tokens ?? '–')),
     h('button', { class: 'me-btn', type: 'button', onclick: openMenu, 'aria-label': 'Menü' },
       S.me.emoji, hasCrown(S.me.id) ? h('span', { class: 'me-crown' }, '👑') : null));
 }
 
 // Kleines Geheimnis: 5× schnell auf das Logo oben links tippen → Säbel-Regen (nur auf dem eigenen Handy).
-// Beim ersten Mal gibt es 1 Token (einmal in der Beta und einmal ab Season 1), den Regen gibt es immer.
+// Beim ersten Mal gibt es 1 Bier (einmal in der Beta und einmal ab Season 1), den Regen gibt es immer.
 const EGG = { taps: 5, ms: 2500 };
 let eggTimes = [];
 async function eggTap() {
@@ -344,7 +348,7 @@ async function eggTap() {
     const r = await rpc('easter_egg', { p_token: S.token });
     if (r && r.found) {
       setTokens(r.tokens);
-      toast('🥚 Easter Egg gefunden! +1 🪙');
+      toast(['🥚 Easter Egg gefunden! +1 Bier ', beerIcon()]);
     }
   } catch (e) { /* der Regen klappt auch ohne Verbindung */ }
 }
@@ -400,6 +404,7 @@ function openMenu() {
   if (menuEl) { closeMenu(); return; }
   const items = [
     ['👤', 'Mein Profil', () => openPage({ kind: 'profile', id: S.me.id })],
+    ['✏️', 'Profil ändern', () => editProfile()],
     ['🔑', 'PIN ändern', () => changePin()],
     S.isAdmin ? ['🛠️', 'Admin', () => openPage({ kind: 'admin' })] : null,
     ['🚪', 'Abmelden', () => logout()],
@@ -438,6 +443,7 @@ function renderLobby(el) {
     h('h2', {}, 'Lobby'),
     seasonChip(),
     announcementBanner(),
+    renameNotes(),
     presenceDown
       ? h('p', { class: 'warn small' }, 'Online-Anzeige gerade gestört – du kannst trotzdem jeden herausfordern.')
       : h('p', { class: 'muted' }, onlineCount ? `${onlineCount} ${onlineCount === 1 ? 'Kollege' : 'Kollegen'} online` : 'Gerade ist niemand online.'),
@@ -471,7 +477,42 @@ function seasonChip() {
     text[2] ? h('span', { class: 'chip-sub' }, text[2]) : null);
 }
 
-// Ankündigung vom Admin – jeder kann sie für sich wegklicken
+// Ankündigung vom Admin: springt bei jedem einmal groß auf (wer gerade spielt: nach dem Spiel)
+// und steht danach als Streifen in der Lobby, bis man ihn mit ✕ wegklickt.
+const annSeen = (a) => {
+  try { return [localStorage.getItem('sc_ann_seen'), localStorage.getItem('sc_ann_closed')].includes(String(a.id)); }
+  catch { return true; }
+};
+export function markAnnouncementSeen(id) {
+  try { localStorage.setItem('sc_ann_seen', String(id)); } catch { /* egal */ }
+}
+function showAnnouncement() {
+  const a = S.announcement;
+  if (!a || !S.me || S.inMatch || S.practice || annSeen(a) || document.querySelector('.modal-back')) return;
+  markAnnouncementSeen(a.id);
+  const close = modal(h('div', { class: 'announce-pop center' },
+    h('p', { class: 'announce-pop-icon' }, '📣'),
+    h('p', { class: 'ceremony-kicker' }, 'Ankündigung'),
+    h('p', { class: 'announce-pop-text' }, a.text),
+    h('button', { class: 'btn', onclick: () => close() }, 'Alles klar')));
+  if (navigator.vibrate) navigator.vibrate(60);
+}
+
+// Einen Tag lang: „🦊 Max heißt jetzt 🐺 Maxi“ (mehrere Wechsel: vom ältesten zum jetzigen Namen)
+function renameNotes() {
+  const first = new Map();
+  for (const r of S.renames) if (!first.has(r.player_id)) first.set(r.player_id, r);
+  const notes = [];
+  for (const [pid, r] of first) {
+    const p = S.players.get(pid);
+    if (!p || p.deleted_at || pid === S.me.id) continue;
+    if (p.name === r.old_name && p.emoji === r.old_emoji) continue; // wieder zurückgeändert
+    notes.push(h('p', { class: 'rename-note' }, h('span', { class: 'rename-old' }, `${r.old_emoji} ${r.old_name}`), ' heißt jetzt ', nameTag(p, { link: true })));
+  }
+  return notes.length ? h('div', { class: 'rename-notes' }, notes) : null;
+}
+
+// Ankündigung als Streifen in der Lobby – jeder kann sie für sich wegklicken
 function announcementBanner() {
   const a = S.announcement;
   if (!a) return null;

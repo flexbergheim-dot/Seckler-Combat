@@ -1,13 +1,13 @@
 # Seckler Combat
 
-Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji-Shop.
+Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-Shop.
 
 ## Aufbau
 - `index.html`, `css/`, `js/`: die App (läuft über GitHub Pages)
 - `supabase/setup.sql`: Datenbank – im Supabase SQL Editor komplett ausführen (auch für Updates;
   das Skript kann beliebig oft laufen und behält alle Daten)
 - `js/config.js`: Supabase-Verbindung, Namensfarben, Season-Farben, Spieleliste, Emoji-Limits
-- `js/core.js`: gemeinsamer Zustand und Daten-Laden (Spieler, Seasons, Tokens, Shop)
+- `js/core.js`: gemeinsamer Zustand und Daten-Laden (Spieler, Seasons, Bier, Shop)
 - `js/app.js`: Start, Anmeldung, Tabs (Lobby · Tabelle · Spielregeln · Shop), Menü, Herausforderungen
 - `js/match.js`: Spielrahmen (Verbindung, Ergebnis, Emojis im Spiel); die Spiele selbst in
   `connect4.js`, `battleship.js`, `quiz.js`, `jump.js` (+ `jump-engine.js`)
@@ -16,11 +16,14 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji
 - `js/rules.js`, `js/tutorial-art.js`: Spielregeln-Tab, Tutorials und ihre Bilder
 - `js/practice.js`: Hüpf-Rennen alleine üben (zählt nicht)
 - `js/emojis.js`: großes Emoji in der Mitte, Emoji-Regen, Emoji-Auswahl
-- `js/brand.js`: Sansibar-Grafiken – Säbel, Schriftzug, die eigenen Emojis ⚔️ (Säbel) und 🏴‍☠️ (Flagge)
-  und die kleinen Verstecke in den Spielen; `icons/`: App-Symbole
+- `js/brand.js`: Sansibar-Grafiken – Säbel, Schriftzug, die eigenen Emojis ⚔️ (Säbel) und 🏴‍☠️ (Flagge),
+  das Bierflaschen-Bild und die kleinen Verstecke in den Spielen; `icons/`: App-Symbole
 
 ## Später ändern
-- Emojis im Shop hinzufügen, rausnehmen, Preise ändern: in der App unter Menü → Admin → Shop verwalten
+- Emojis im Shop: in der App unter Menü → Admin → Shop verwalten. Dort lassen sich Emojis hinzufügen und
+  mit „Ändern“ bearbeiten: Zeichen, Preis, „für immer“ oder „nur in der laufenden Season“, „in die nächste
+  Season mitnehmen“, im Shop oder nicht. Emojis abgeschlossener Seasons sind gesperrt. Bekommt ein schon
+  gekauftes Emoji ein neues Zeichen, behalten die Käufer das alte; im Shop steht dann ein neues.
 - Season starten (Name, Motto, Farbe, letzter Tag, 3 Season-Emojis, Sieger-Emoji): Menü → Admin
 - Regeln und Tutorials: `js/rules-data.js`
 - 3er-Regel (Anzahl, Uhrzeit für den neuen Tag): `private.pair_limit()` und `private.pair_reset_hour()`
@@ -29,6 +32,9 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji
 - Aussehen: `css/style.css` (Farben ganz oben)
 - Eigene Emojis (welches Zeichen durch welches Bild ersetzt wird): Liste `CUSTOM_EMOJIS` in `js/brand.js`
 - Kleines Geheimnis: `eggTap` in `js/app.js` und `public.easter_egg` in `supabase/setup.sql`
+- Wie oft eine Bierflasche im Spiel steckt (jetzt etwa jedes 2. Spiel): `v_bottle` in
+  `public.respond_challenge`; Bier-Boni: `private.match_bonus`; Texte dazu in `js/rules-data.js` (`EARN_GAME`)
+- Hüpf-Rennen: Eigentor-Chance, Dauer der Störaktionen, Nachwachsen der Fallen: oben in `js/jump-engine.js`
 - Admin festlegen: im Supabase SQL Editor bei der eigenen Zeile in `players` `is_admin` auf `true` setzen
 
 ## Regeln
@@ -55,23 +61,49 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Tokens und Emoji
   brüchige Plattformen (halten einen Sprung) und bewegliche Plattformen. Die leuchtenden
   Schatztruhen enthalten Störaktionen gegen den Gegner (Einfrieren 2 s, Tintenklecks 3 s,
   links/rechts vertauscht 4 s, schwer = nur ⅔ so hoch 4 s) oder ein Schild, das die nächste
-  Störaktion abwehrt. Wer mehr als einen Fahnen-Abschnitt hinten liegt, bekommt alle 10 Sekunden
-  einen Booster (3 höhere, schnellere Sprünge). Wer zuerst im Ziel ist, gewinnt; weniger als
+  Störaktion abwehrt. Neu: 🌬️ Windstoß (weht den Gegner 3 s zur Seite), 🔦 Licht aus (3 s nur ein
+  Lichtkreis), 💣 Falltür (die nächste Plattform des Gegners bricht weg) und 🚀 Mini-Jetpack (ein
+  Stück nach oben, etwa so hoch wie eine Feder). Etwa jede 5. Störaktion ist ein Eigentor und trifft
+  einen selbst (das Schild fängt auch das ab). Etwa jede 4. Feder ist eine Falle und bricht, dazu
+  gibt es pro Rennen etwa 3 morsche Plattformen, die normal aussehen, aber beim ersten Sprung
+  wegbrechen; beides wächst nach 5 Sekunden nach. Beide haben dieselben Fallen an denselben Stellen.
+  Wer mehr als einen Fahnen-Abschnitt hinten liegt, bekommt alle 10 Sekunden einen Booster ⚡
+  (3 höhere, schnellere Sprünge). Wer zuerst im Ziel ist, gewinnt; weniger als
   0,5 Sekunden Abstand = unentschieden; nach 3 Minuten ohne Ziel = unentschieden.
   Im Spielregeln-Tab kann man alleine üben (zählt nicht).
 
 ## Seasons
 - Season 0 ist die Beta. Mit dem Start von Season 1 fangen alle bei 0 an (Season-Tabelle, ewige
-  Tabelle, Tokens). Der Beta-Endstand kommt ohne Pokale ins Archiv; gekaufte Emojis bleiben.
+  Tabelle, Bier). Der Beta-Endstand kommt ohne Pokale ins Archiv; gekaufte Emojis bleiben.
 - Eine Season endet um Mitternacht (Berlin) nach dem gewählten letzten Tag. Dann gibt es die
   Siegerehrung und einen Rückblick. Platz 1–3 (mit mindestens 1 Punkt) bekommen Pokale fürs Profil
-  und +5 / +3 / +1 Tokens; gleiche Punkte = gleicher Platz. Der Champion (Punkte, dann mehr Siege,
+  und +5 / +3 / +1 Bier, dazu +15 / +10 / +5 Extrapunkte in der ewigen Tabelle (dort mit 🏆+15 usw.
+  markiert); gleiche Punkte = gleicher Platz. Der Champion (Punkte, dann mehr Siege,
   dann weniger Spiele) trägt die Krone 👑 bis zur nächsten Siegerehrung und bekommt das Sieger-Emoji.
-- Zwischen zwei Seasons zählen Spiele nur für die ewige Tabelle und für Tokens.
+- Zwischen zwei Seasons zählen Spiele nur für die ewige Tabelle und fürs Bier.
 
-## Tokens und Emojis
-- 3 Tokens Startgeschenk, +1 für je 5 Siege, +1 für je 3 Siege am Stück, +1 für je 10 Niederlagen
+## Bier und Emojis
+- Bezahlt wird im Shop mit Bier (in der Datenbank heißt es weiter `tokens` / `token_ledger`).
+- 3 Bier Startgeschenk, +1 für je 5 Siege, +1 für je 3 Siege am Stück, +1 für je 10 Niederlagen
   (nur Wertungsspiele), dazu die Season-Plätze.
+- In etwa jedem 2. Spiel steckt eine Bierflasche (+1 Bier, pro Spiel nur eine, auch in
+  Freundschaftsspielen, beim Üben nicht): 4 gewinnt sichtbar in der oberen Hälfte (wessen Stein dort
+  landet), Schiffe versenken versteckt im selben Feld auf beiden Meeren (wer es zuerst beschießt),
+  Quiz eine 🍺-Frage (wer richtig antwortet, bei beiden der Schnellere), Hüpf-Rennen an einer
+  kniffligen Stelle der Strecke. Beide sehen ein Pop-up, wer sie hat.
+- Boni: Quiz 7 von 7 +2 · Rekord gebrochen +3 (nur Wertungsspiele, außer Dauerbrenner; der allererste
+  Rekord zählt nicht) · 🚢 Weiße Weste +2 · 🔴 Blitzsieg (höchstens 6 eigene Steine) +1 ·
+  🦘 Ohne Absturz +1 · 👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1. Weiße Weste,
+  Blitzsieg, Ohne Absturz und Königsmörder gibt es nur bei einem echten Sieg (nicht, wenn der andere
+  aufgibt oder weggeht).
 - Emojis kauft man einmal und hat sie für immer. Season-Emojis gibt es nur in ihrer Season.
 - Im Spiel: 3 Emojis pro Spiel, 1 mit der Einladung, 1 auf dem Ergebnis-Bildschirm. Je teurer,
-  desto größer; ab 5 Tokens mit Emoji-Regen.
+  desto größer; ab 5 Bier mit Emoji-Regen.
+- Im Shop ist jeder Bereich nach Preis sortiert (bei gleichem Preis das ältere zuerst).
+
+## Profil und Ankündigung
+- Jeder kann Name, Emoji und Farbe jederzeit ändern (Menü → Profil ändern); jeder Name, jedes Emoji
+  und jede Farbe gibt es nur einmal. Nach einem Namens- oder Emoji-Wechsel steht einen Tag lang in der
+  Lobby, wie man vorher hieß.
+- Eine neue Ankündigung des Admins springt bei jedem einmal groß auf (wer gerade spielt: nach dem
+  Spiel) und steht danach als Streifen in der Lobby.

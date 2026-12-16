@@ -3,9 +3,10 @@
 // Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js, jump.js).
 import { S, sb, rpc, loadPlayers, loadShop, loadStatus } from './core.js';
 import { sendChallenge } from './app.js';
-import { h, toast, nameTag, errorText, ts } from './ui.js';
+import { h, toast, nameTag, errorText, ts, beerAmount } from './ui.js';
 import { TURN_SECONDS, AWAY_SECONDS, GAMES, REACTIONS } from './config.js';
-import { showReaction, emojiTray, emojiRow } from './emojis.js';
+import { showReaction, emojiTray, emojiRow, showBottle } from './emojis.js';
+import { RULES, COMMON_RECORDS } from './rules-data.js';
 import * as connect4 from './connect4.js';
 import * as battleship from './battleship.js';
 import * as quiz from './quiz.js';
@@ -31,6 +32,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
   let usedLoaded = false;
   let tray = null;
   let rxPoll = null;
+  let bottleShown = false;   // Pop-up „… hat die Bierflasche …“ schon gezeigt
 
   root.innerHTML = '';
   const head = h('div', { class: 'match-head' });
@@ -80,6 +82,8 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     rerender: () => { if (!closed && m && view) render(m); },
     // sofort beim Server nachfragen (z. B. wenn eine Frist abgelaufen ist)
     refresh: () => refresh(),
+    // Bierflasche wurde geschnappt (by: 1 oder 2) – für Ansichten, die es vor dem Server wissen (Hüpf-Rennen)
+    showBottle: (by) => popBottle(by),
   };
 
   function apply(row, now) {
@@ -123,6 +127,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     }
 
     view.render(m, prev);
+    checkBottle(prev);
 
     if (m.status === 'active') {
       status.innerHTML = '';
@@ -143,6 +148,26 @@ export function openGame(root, matchId, { onExit, onFinished }) {
 
   // ---------- Emojis ----------
   const compact = () => !!(m && m.game === 'jump' && m.status === 'active');
+
+  // ---------- Bierflasche ----------
+  // state.bottle.by: 1 oder 2 = Spieler 1 oder 2 hat sie (im Quiz 0 = keiner)
+  const gotBy = (b) => !!b && (b.by === 1 || b.by === 2);
+  function checkBottle(prev) {
+    const b = m.state && m.state.bottle;
+    if (bottleShown || !gotBy(b)) return;
+    // schon vor dem Öffnen geholt (z. B. nach dem Neuladen): kein Pop-up mehr
+    if (!prev || prev === m || gotBy(prev.state && prev.state.bottle)) { bottleShown = true; return; }
+    popBottle(b.by);
+  }
+  function popBottle(by) {
+    if (bottleShown || closed || !m) return;
+    bottleShown = true;
+    const id = by === 1 ? m.p1 : m.p2;
+    const delay = (view && view.bottleDelay && view.bottleDelay(m)) || 0;
+    setTimeout(() => {
+      if (!closed) showBottle({ who: playerOf(id), mine: id === S.me.id, verb: m.game === 'battleship' ? 'getroffen' : 'eingesammelt', compact: compact() });
+    }, delay);
+  }
 
   function onReaction(r) {
     if (closed || !r || r.id == null || seenRx.has(r.id)) return;
@@ -294,14 +319,26 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     }
   }
 
-  // Tokens, die dieses Spiel gebracht hat (5 Siege, 3 am Stück, 10 Niederlagen)
+  // Bier, das dieses Spiel gebracht hat: Bierflasche, Boni, Rekorde und die Meilensteine (5 Siege, 3 am Stück, 10 Niederlagen).
+  // Alle Einträge im Bier-Verlauf zu diesem Spiel haben ref 'match:<id>' (Rekorde: 'match:<id>:fast' usw.).
   async function showGains(box) {
-    if (!m.ranked || m.status !== 'finished') return;
+    if (m.status !== 'finished') return;
     try {
-      const { data } = await sb.from('token_ledger').select('amount,kind').eq('player_id', S.me.id).eq('ref', 'match:' + m.id);
+      const { data } = await sb.from('token_ledger').select('id,amount,kind,ref').eq('player_id', S.me.id)
+        .like('ref', `match:${m.id}%`).order('id');
       if (closed || !data || !data.length) return;
-      const label = { wins: 'Siege-Bonus (alle 5 Siege)', streak: 'Serien-Bonus (je 3 Siege am Stück) 🔥', losses: 'Trostpreis (alle 10 Niederlagen)' };
-      box.append(...data.map((r) => h('div', {}, h('b', {}, `+${r.amount} 🪙`), ' ', label[r.kind] || '')));
+      const label = {
+        bottle: 'Bierflasche', quiz7: '🧠 Alle 7 Fragen richtig', clean: '🚢 Weiße Weste', blitz: '🔴 Blitzsieg',
+        nofall: '🦘 Ohne Absturz', king: '👑 Königsmörder',
+        wins: 'Siege-Bonus (alle 5 Siege)', streak: 'Serien-Bonus (je 3 Siege am Stück) 🔥', losses: 'Trostpreis (alle 10 Niederlagen)',
+      };
+      const recordLabel = (ref) => {
+        const kind = String(ref).split(':')[2];
+        const def = { ...((RULES[m.game] && RULES[m.game].records) || {}), ...COMMON_RECORDS }[kind];
+        return def ? `🏅 Neuer Rekord: ${def[0]} ${def[1]}` : '🏅 Neuer Rekord';
+      };
+      box.append(...data.map((r) => h('div', { class: 'gain-row' }, h('b', {}, beerAmount(r.amount, { sign: true })), ' ',
+        r.kind === 'record' ? recordLabel(r.ref) : label[r.kind] || '')));
       box.hidden = false;
       loadStatus().catch(() => {});
     } catch (e) { /* egal */ }

@@ -1,5 +1,5 @@
 // 4 gewinnt – Spielansicht (Rahmen, Timer usw. kommen aus match.js)
-import { h, toast, nameTag, LOGO_SVG } from './ui.js';
+import { h, toast, nameTag, LOGO_SVG, beerIcon } from './ui.js';
 
 const ROWS = 6, COLS = 7;
 const stones = (b) => (b || []).reduce((n, v) => n + (v ? 1 : 0), 0);
@@ -36,7 +36,11 @@ export function createView(ctx) {
   }
   // kaum sichtbar ins Brett geprägt: die Sansibar-Säbel
   boardEl.append(h('div', { class: 'c4-mark', 'aria-hidden': 'true', html: LOGO_SVG }));
-  ctx.area.append(boardEl);
+  // Bierflasche (in etwa jedem 2. Spiel) in einem Feld der oberen Hälfte: wessen Stein dort landet, bekommt sie
+  let bottleEl = null;
+  const bottleHint = h('p', { class: 'bottle-hint', hidden: true },
+    beerIcon(), ' Wessen Stein auf der Bierflasche landet, bekommt +1 Bier.');
+  ctx.area.append(boardEl, bottleHint);
 
   async function move(col) {
     const m = ctx.match;
@@ -53,6 +57,7 @@ export function createView(ctx) {
     isStale: (old, row) => Array.isArray(row.state.board) && Array.isArray(old.state.board) &&
       stones(row.state.board) < stones(old.state.board),
     resultDelay: (m) => (m.end_reason === 'win' ? 1400 : 300),
+    bottleDelay: () => 420,   // erst den Stein fallen lassen
     status(m) {
       return m.turn === ctx.me.id ? h('b', {}, 'Du bist dran!') : h('span', {}, nameTag(ctx.opponent), ' ist dran…');
     },
@@ -69,6 +74,12 @@ export function createView(ctx) {
       });
       lastRendered = board.slice();
       boardEl.classList.toggle('my-turn', m.status === 'active' && m.turn === ctx.me.id);
+      const b = m.state.bottle;
+      if (b && Number.isInteger(b.cell) && cells[b.cell]) {
+        if (!bottleEl) { bottleEl = beerIcon('beer c4-beer', 'Bierflasche'); cells[b.cell].append(bottleEl); }
+        bottleEl.classList.toggle('got', b.by != null);
+        bottleHint.hidden = b.by != null || m.status !== 'active';
+      }
     },
   };
 }

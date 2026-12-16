@@ -12,8 +12,15 @@ export const HEAVY = Math.sqrt(2 / 3); // „Schwer“: nur ⅔ so hoch
 export const BOOST = 1.3;           // Booster: höher und schneller
 export const SPRING = 1.85;         // Sprungfeder: etwa eine Bildschirmhöhe
 export const SECTIONS = 6;          // 5 Fahnen teilen die Strecke in 6 Abschnitte
-export const KINDS = ['freeze', 'ink', 'swap', 'heavy', 'shield'];
-export const DURATION = { freeze: 2, ink: 3, swap: 4, heavy: 4 };
+// Inhalt der Schatztruhen. shield und jet wirken auf einen selbst, alle anderen sind Störaktionen
+// gegen den Gegner (oder – als Eigentor – gegen einen selbst).
+export const KINDS = ['freeze', 'ink', 'swap', 'heavy', 'shield', 'wind', 'dark', 'trap', 'jet'];
+export const SELF_KINDS = ['shield', 'jet'];
+export const DURATION = { freeze: 2, ink: 3, swap: 4, heavy: 4, wind: 3, dark: 3 };
+export const OWN_GOAL = 0.2;        // Eigentor: etwa jede 5. Störaktion trifft einen selbst
+export const WIND = 45;             // Windstoß: so schnell weht es einen zur Seite
+export const JET = { time: 1, v: 130 }; // Mini-Jetpack: 1 s mit festem Tempo nach oben (≈ Federhöhe)
+export const REGROW = 5;            // Fallen: die Plattform wächst nach 5 s nach
 export const BOOST_JUMPS = 3;       // so viele Sprünge hält ein Booster
 export const BOOST_EVERY = 10;      // Sekunden deutlich hinten -> Booster
 export const RESPAWN = 0.8;         // kurze Pause nach dem Runterfallen
@@ -49,10 +56,12 @@ export function platX(p, t) {
 // ---------------------------------------------------------------------
 // Strecke bauen
 // Plattform: { id, x, y, w, t: 'n' normal | 'b' brüchig | 'm' beweglich | 's' Fahne/Start (ganze Breite),
-//              a, w2, ph (Bewegung), spring (Versatz der Feder) , main (gehört zum Hauptweg) }
+//              a, w2, ph (Bewegung), spring (Versatz der Feder) , main (gehört zum Hauptweg),
+//              trap (Fallen-Feder), crumble (sieht normal aus, bricht aber beim ersten Mal), mini (Flaschen-Plattform) }
 // Symbol:    { id, x, y, k (Inhalt) }
+// bottle:    { x, y } – nur wenn es in diesem Rennen eine Bierflasche gibt (opts.bottle)
 // ---------------------------------------------------------------------
-export function makeTrack(seed, goal) {
+export function makeTrack(seed, goal, opts = {}) {
   const r = rng(seed);
   const between = (a, b) => a + (b - a) * r();
   const plats = [];
@@ -133,9 +142,49 @@ export function makeTrack(seed, goal) {
     items.push({ id: items.length, x: wrap(p.x + between(-12, 12)), y: Math.round(p.y + between(12, 20)), k, s });
   });
 
+  // Ab hier ein zweiter Zufallsstrom: so bleibt die Strecke oben genau dieselbe wie in älteren Versionen
+  const r2 = rng((seed ^ 0x5bd1e995) >>> 0);
+  const between2 = (a, b) => a + (b - a) * r2();
+  // Fallen-Federn: etwa jede 4. Feder bricht samt Plattform weg
+  for (const p of plats) if (p.spring != null && r2() < 0.25) p.trap = true;
+  // Ein paar normale Plattformen sind heimlich morsch (etwa 3 pro Rennen, nicht zu dicht beieinander)
+  const soft = plats.filter((p) => p.t === 'n' && p.spring == null && p.y > 80 && p.y < goal - 40);
+  const crumbly = [];
+  for (let tries = 0; tries < 40 && crumbly.length < 3 && soft.length; tries++) {
+    const p = soft[Math.floor(r2() * soft.length)];
+    if (crumbly.every((q) => Math.abs(q.y - p.y) > 160)) { p.crumble = true; crumbly.push(p); }
+  }
+  // Bierflasche an einer schweren Stelle: abseits auf einer Mini-Plattform, hoch über einer Feder
+  // oder über einer brüchigen Plattform
+  let bottle = null;
+  const spot = r2();
+  const inMiddle = (p) => p.y > goal * 0.15 && p.y < goal * 0.85;
+  const springs = plats.filter((p) => p.spring != null && !p.trap && inMiddle(p));
+  const brittle = plats.filter((p) => p.t === 'b' && inMiddle(p));
+  const mains = plats.filter((p) => p.main && p.t === 'n' && !p.crumble && inMiddle(p));
+  const pick = (list) => list[Math.floor(r2() * list.length)];
+  const kinds = [springs.length ? 'spring' : null, brittle.length ? 'brittle' : null, mains.length ? 'side' : null].filter(Boolean);
+  const kind = kinds.length ? kinds[Math.floor(spot * kinds.length)] : null;
+  if (kind === 'spring') {
+    const p = pick(springs);
+    bottle = { x: wrap(p.x + p.spring + (r2() < 0.5 ? -1 : 1) * between2(7, 12)), y: Math.round(p.y + between2(118, 138)) };
+  } else if (kind === 'brittle') {
+    const p = pick(brittle);
+    bottle = { x: wrap(p.x + between2(-6, 6)), y: Math.round(p.y + between2(35, 40)) };
+  } else if (kind === 'side') {
+    for (let tries = 0; tries < 12 && !bottle; tries++) {
+      const p = pick(mains);
+      const x0 = wrap(p.x + (r2() < 0.5 ? -1 : 1) * between2(40, 50));
+      const y0 = Math.round((p.y + between2(8, 15)) * 10) / 10;
+      if (near(x0, y0, 8)) continue;
+      if (opts.bottle) add({ x: x0, y: y0, w: 7, t: 'n', a: 0, w2: 0, ph: 0, mini: true });
+      bottle = { x: x0, y: Math.round(y0 + 9) };
+    }
+  }
+
   const byId = plats.slice();
   plats.sort((p, q) => p.y - q.y || p.id - q.id);
-  return { seed, goal, stations, plats, items, byId };
+  return { seed, goal, stations, plats, items, byId, bottle: opts.bottle ? bottle : null };
 }
 
 // Index der ersten Plattform mit y >= v (Plattformen sind nach Höhe sortiert)
@@ -160,11 +209,24 @@ export function newRunner() {
     got: new Set(),      // eingesammelte Symbole
     boost: 0,            // restliche Booster-Sprünge
     shield: false,
-    until: { freeze: 0, ink: 0, swap: 0, heavy: 0, respawn: 0 },
+    until: { freeze: 0, ink: 0, swap: 0, heavy: 0, wind: 0, dark: 0, jet: 0, respawn: 0 },
+    windDir: 1,          // Windstoß: -1 nach links, 1 nach rechts
+    trapNext: false,     // Falltür: die nächste Plattform bricht weg
+    gone: new Map(),     // weggebrochene Plattformen (Falle) -> Zeit, wann sie nachgewachsen sind
+    sprung: new Set(),   // Fallen-Federn, die schon weg sind (die Plattform wächst ohne Feder nach)
+    crumbled: new Set(), // heimlich morsche Plattformen, die schon gebrochen sind (danach halten sie)
+    bottle: false,       // Bierflasche berührt
     falls: 0,
     done: false,
   };
 }
+
+// Ist eine Plattform gerade weg (zerbrochen oder als Falle weggebrochen)?
+export function isGone(rn, p, t) {
+  return rn.broken.has(p.id) || (rn.gone.get(p.id) || 0) > t;
+}
+// Hat die Plattform (noch) eine Feder?
+export const hasSpring = (rn, p) => p.spring != null && !rn.sprung.has(p.id);
 
 // Absprung-Tempo für den nächsten Sprung (ohne Booster-Verbrauch)
 export function jumpSpeed(rn, t, spring) {
@@ -174,7 +236,7 @@ export function jumpSpeed(rn, t, spring) {
   return v;
 }
 
-const springHit = (p, x, t) => p.spring != null && Math.abs(wdist(wrap(platX(p, t) + p.spring), x)) <= 4.5;
+const springHit = (rn, p, x, t) => hasSpring(rn, p) && Math.abs(wdist(wrap(platX(p, t) + p.spring), x)) <= 4.5;
 
 // Eine Plattform, auf der man in diesem Schritt landet (von oben kommend)
 function landing(tr, rn, fromY, t) {
@@ -183,7 +245,7 @@ function landing(tr, rn, fromY, t) {
   let best = null;
   for (; i < plats.length && plats[i].y <= fromY; i++) {
     const p = plats[i];
-    if (rn.broken.has(p.id)) continue;
+    if (isGone(rn, p, t)) continue;
     if (p.t !== 's' && Math.abs(wdist(platX(p, t), rn.x)) > p.w / 2 + 3) continue;
     if (!best || p.y > best.y) best = p;
   }
@@ -198,24 +260,39 @@ export function step(rn, tr, dt, t, dir) {
   if (t < rn.until.swap) dir = -dir;
 
   rn.vx += (dir * V_X - rn.vx) * Math.min(1, dt * 14);
-  rn.x = wrap(rn.x + rn.vx * dt);
+  const wind = t < rn.until.wind ? rn.windDir * WIND : 0;
+  rn.x = wrap(rn.x + (rn.vx + wind) * dt);
 
   const fromY = rn.y;
-  rn.vy -= GRAV * dt;
+  if (t < rn.until.jet) rn.vy = JET.v; // Mini-Jetpack: mit festem Tempo nach oben
+  else rn.vy -= GRAV * dt;
   rn.y += rn.vy * dt;
   if (rn.vy < 0) {
     const p = landing(tr, rn, fromY, t);
     if (p) {
-      const spring = springHit(p, rn.x, t);
-      rn.y = p.y;
-      rn.vy = jumpSpeed(rn, t, spring);
-      if (rn.boost > 0) rn.boost -= 1;
-      rn.jumps = (rn.jumps || 0) + 1;
-      rn.lastY = p.y;
-      rn.same = rn.last === p.id ? (rn.same || 0) + 1 : 0;
-      rn.last = p.id;
-      if (p.t === 'b') { rn.broken.add(p.id); ev.push({ e: 'break', p }); }
-      ev.push({ e: spring ? 'spring' : 'bounce', p });
+      const spring = springHit(rn, p, rn.x, t);
+      // Fallen: Falltür vom Gegner, Fallen-Feder oder heimlich morsche Plattform -> durchfallen
+      const why = p.t === 's' ? null
+        : rn.trapNext ? 'door'
+          : spring && p.trap ? 'spring'
+            : p.crumble && !rn.crumbled.has(p.id) ? 'crumble' : null;
+      if (why) {
+        if (why === 'door') rn.trapNext = false;
+        if (why === 'spring') rn.sprung.add(p.id);
+        if (p.crumble) rn.crumbled.add(p.id);
+        rn.gone.set(p.id, t + REGROW);
+        ev.push({ e: 'trap', p, why });
+      } else {
+        rn.y = p.y;
+        rn.vy = jumpSpeed(rn, t, spring);
+        if (rn.boost > 0) rn.boost -= 1;
+        rn.jumps = (rn.jumps || 0) + 1;
+        rn.lastY = p.y;
+        rn.same = rn.last === p.id ? (rn.same || 0) + 1 : 0;
+        rn.last = p.id;
+        if (p.t === 'b') { rn.broken.add(p.id); ev.push({ e: 'break', p }); }
+        ev.push({ e: spring ? 'spring' : 'bounce', p });
+      }
     }
   }
 
@@ -230,8 +307,15 @@ export function step(rn, tr, dt, t, dir) {
     if (Math.abs(wdist(rn.x, it.x)) < 8 && Math.abs(rn.y + FIG / 2 - it.y) < 8) {
       rn.got.add(it.id);
       if (it.k === 'shield') rn.shield = true;
+      if (it.k === 'jet') rn.until.jet = t + JET.time;
       ev.push({ e: 'item', it });
     }
+  }
+  // Bierflasche (wer sie zuerst berührt, bekommt sie – das entscheidet der Server)
+  const b = tr.bottle;
+  if (b && !rn.bottle && Math.abs(wdist(rn.x, b.x)) < 6 && Math.abs(rn.y + FIG / 2 - b.y) < 8) {
+    rn.bottle = true;
+    ev.push({ e: 'bottle' });
   }
 
   if (rn.y >= tr.goal) {
@@ -253,10 +337,12 @@ export function step(rn, tr, dt, t, dir) {
   return ev;
 }
 
-// Störaktion trifft mich: Schild fängt sie ab
-export function hit(rn, kind, t) {
-  if (!DURATION[kind]) return 'none';
+// Störaktion trifft mich: Schild fängt sie ab. rnd: Zufall für die Windrichtung
+export function hit(rn, kind, t, rnd = Math.random) {
+  if (!DURATION[kind] && kind !== 'trap') return 'none';
   if (rn.shield) { rn.shield = false; return 'blocked'; }
+  if (kind === 'trap') { rn.trapNext = true; return 'hit'; }
+  if (kind === 'wind') rn.windDir = rnd() < 0.5 ? -1 : 1;
   rn.until[kind] = t + DURATION[kind]; // läuft schon eine, fängt ihre Zeit nur neu an
   return 'hit';
 }
@@ -273,17 +359,17 @@ export function landTime(rn, py) {
   const disc = rn.vy * rn.vy - 2 * GRAV * (py - rn.y);
   return disc < 0 ? -1 : (rn.vy + Math.sqrt(disc)) / GRAV;
 }
-function aimX(p, t) {
+function aimX(rn, p, t) {
   const px = platX(p, t);
-  return p.spring != null ? wrap(px + p.spring) : px;
+  return hasSpring(rn, p) ? wrap(px + p.spring) : px;
 }
 export function reachable(rn, p, t, safety) {
-  if (rn.broken.has(p.id)) return false;
+  if (isGone(rn, p, t)) return false;
   const tl = landTime(rn, p.y);
   if (tl <= 0.02) return false;
   if (p.t === 's') return true;
-  const d = wdist(rn.x, aimX(p, t + tl));
-  const need = Math.max(0, Math.abs(d) - (p.spring != null ? 3 : p.w / 2 - 2));
+  const d = wdist(rn.x, aimX(rn, p, t + tl));
+  const need = Math.max(0, Math.abs(d) - (hasSpring(rn, p) ? 3 : p.w / 2 - 2));
   if (need === 0) return true;
   return need <= sideReach(Math.sign(d) * rn.vx, tl) * safety;
 }
@@ -301,7 +387,7 @@ export function autopilot(rn, tr, t) {
         const p = plats[i];
         if (p.id === rn.last && rn.same >= 2 && p.t !== 's') continue; // nicht ewig auf derselben Stelle hüpfen
         if (!reachable(rn, p, t, 0.85)) continue;
-        const score = p.y + (p.spring != null ? 25 : 0) - (p.t === 'b' ? 4 : 0);
+        const score = p.y + (hasSpring(rn, p) ? 25 : 0) - (p.t === 'b' ? 4 : 0);
         if (score > best) { best = score; found = p; }
       }
       return found;
@@ -312,14 +398,14 @@ export function autopilot(rn, tr, t) {
   }
   if (!tg) return 0;
   const tl = Math.max(0, landTime(rn, tg.y));
-  let d = tg.t === 's' ? 0 : wdist(rn.x, aimX(tg, t + tl));
+  let d = tg.t === 's' ? 0 : wdist(rn.x, aimX(rn, tg, t + tl));
   if (tg.t === 's') {
     // auf einer Fahne: schon mal unter die nächste Plattform darüber laufen
     let bestD = Infinity;
     const plats = tr.plats;
     for (let i = firstAtOrAbove(plats, tg.y + 2); i < plats.length && plats[i].y < tg.y + 40; i++) {
       const p = plats[i];
-      if (rn.broken.has(p.id) || p.t === 's') continue;
+      if (isGone(rn, p, t) || p.t === 's') continue;
       const dd = wdist(rn.x, platX(p, t));
       if (Math.abs(dd) < Math.abs(bestD)) bestD = dd;
     }

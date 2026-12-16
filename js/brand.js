@@ -57,6 +57,62 @@ function flag(id, { text = true, left = false } = {}) {
     + `<g fill="#fff"${left ? ' transform="translate(-14.5 0)"' : ''}>${logo}</g>`;
 }
 
+// ---------------------------------------------------------------- Bierflasche (die Währung „Bier“)
+// Kleine grüne Flasche mit Kronkorken, Halsfolie und ovalem Etikett mit den Sansibar-Säbeln –
+// ohne Markenzeichen. Gezeichnet im Quadrat 100 × 100; die Flasche selbst steht in BEER_BOX.
+// id: Vorsilbe für die Farbverläufe (muss je Bild eindeutig sein)
+export const BEER_BOX = [29, 1, 42, 98];
+const GLASS = 'M43 11.2L43 14C43 20 40.6 25 40.6 30.5C40.6 34.5 34 36 34 42L34 93Q34 96.4 37.4 96.4L62.6 96.4Q66 96.4 66 93L66 42'
+  + 'C66 36 59.4 34.5 59.4 30.5C59.4 25 57 20 57 14L57 11.2Z';
+const FOIL = 'M43 11.6L57 11.6L57 14C57 20 59.4 25 59.4 30.5L59.4 31.2C55.5 32.6 44.5 32.6 40.6 31.2L40.6 30.5C40.6 25 43 20 43 14Z';
+const DROPS = [[37.2, 46, 0.9], [40.5, 52, 0.6], [63, 47.5, 0.7], [61.2, 90, 0.9], [38, 89, 0.7], [64, 70, 0.6],
+  [36.3, 66, 0.6], [57.5, 93, 0.6], [45.5, 92.5, 0.8], [62.5, 58, 0.5], [44, 37.5, 0.6], [56.5, 38.2, 0.7], [52, 34.6, 0.5]];
+function beer(id) {
+  const lx = 50, ly = 67.5, sw = 21, k = sw / 122.5;   // Etikett-Mitte, Breite der Säbel
+  return `<defs><linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="34" x2="66"><stop offset="0" stop-color="#075419"/>`
+    + '<stop offset=".14" stop-color="#14872f"/><stop offset=".32" stop-color="#3cbf4f"/><stop offset=".5" stop-color="#22a13c"/>'
+    + '<stop offset=".82" stop-color="#108030"/><stop offset="1" stop-color="#064a16"/></linearGradient>'
+    + `<linearGradient id="${id}f" gradientUnits="userSpaceOnUse" x1="40.6" x2="59.4"><stop offset="0" stop-color="#0a5a1e"/>`
+    + '<stop offset=".35" stop-color="#2a9d40"/><stop offset=".6" stop-color="#18832f"/><stop offset="1" stop-color="#0a4f1a"/></linearGradient>'
+    + `<linearGradient id="${id}c" x1="0" x2="1"><stop offset="0" stop-color="#0b4a19"/><stop offset=".4" stop-color="#3a9f4c"/>`
+    + '<stop offset=".65" stop-color="#1c7a31"/><stop offset="1" stop-color="#083d14"/></linearGradient>'
+    + `<linearGradient id="${id}h" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/>`
+    + '<stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient>'
+    + `<linearGradient id="${id}l" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".22"/>`
+    + '<stop offset=".28" stop-color="#000" stop-opacity="0"/><stop offset=".72" stop-color="#000" stop-opacity="0"/>'
+    + '<stop offset="1" stop-color="#000" stop-opacity=".26"/></linearGradient></defs>'
+    + `<path d="${GLASS}" fill="url(#${id}g)" stroke="#043512" stroke-width="1.1" stroke-linejoin="round"/>`
+    + `<path d="${FOIL}" fill="url(#${id}f)"/>`
+    + '<path d="M40.6 31.2C44.5 32.6 55.5 32.6 59.4 31.2" fill="none" stroke="#dfe7df" stroke-width=".8"/>'
+    + `<ellipse cx="${lx}" cy="${ly}" rx="14.2" ry="17" fill="#f6f8f3" stroke="#0b4f1d" stroke-width=".7"/>`
+    + `<ellipse cx="${lx}" cy="${ly}" rx="12.6" ry="15.4" fill="none" stroke="#127a2e" stroke-width="1"/>`
+    + `<path transform="translate(${(lx - sw / 2 - 5.5 * k).toFixed(2)} ${(ly - (79.5 * k) / 2 - 3 * k).toFixed(2)}) scale(${k.toFixed(4)})"`
+    + ` d="${SABRES}" fill="#111"/>`
+    + `<ellipse cx="${lx}" cy="${ly}" rx="14.2" ry="17" fill="url(#${id}l)"/>`
+    + `<rect x="36.2" y="41" width="2.6" height="8" rx="1.3" fill="url(#${id}h)"/>`
+    + '<rect x="36.2" y="86.5" width="2.6" height="6.5" rx="1.3" fill="#fff" opacity=".22"/>'
+    + '<rect x="62.4" y="42" width="1.4" height="50" rx=".7" fill="#fff" opacity=".1"/>'
+    + '<rect x="44.8" y="15" width="1.6" height="13" rx=".8" fill="#fff" opacity=".35"/>'
+    + DROPS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity=".42"/>`
+      + `<circle cx="${(x + r * 0.25).toFixed(2)}" cy="${(y + r * 0.3).toFixed(2)}" r="${(r * 0.45).toFixed(2)}" fill="#0a5a1e" opacity=".35"/>`).join('')
+    + `<path d="M42.2 10.6L42.2 6Q42.2 3.4 44.8 3.4L55.2 3.4Q57.8 3.4 57.8 6L57.8 10.6Q50 12.2 42.2 10.6Z" fill="url(#${id}c)" stroke="#043512" stroke-width=".8"/>`
+    + [44.3, 46.4, 48.5, 50.6, 52.7, 54.8].map((x) => `<rect x="${x}" y="7.2" width=".55" height="3.6" fill="#043512" opacity=".45"/>`).join('')
+    + '<rect x="43.4" y="4.3" width="13.2" height="1.2" rx=".6" fill="#fff" opacity=".28"/>';
+}
+
+// Flasche als Bild in der App (aus dem Sprite). cls: z. B. 'beer' (im Text) oder 'beer big'
+export function beerIcon(cls = 'beer', label = 'Bier') {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('viewBox', `0 0 ${BEER_BOX[2]} ${BEER_BOX[3]}`);   // das Symbol füllt die ganze Fläche
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  const use = document.createElementNS(NS, 'use');
+  use.setAttribute('href', '#sc-beer');
+  svg.append(use);
+  return svg;
+}
+
 // ---------------------------------------------------------------- eigene Emojis
 // re: das Zeichen (das unsichtbare FE0F am Ende darf fehlen), id: Bild im Sprite,
 // symbol: Bild in der App, canvas: Bild fürs Zeichnen im Hüpf-Rennen (ink = Farbe auf hellem Papier),
@@ -88,6 +144,8 @@ export function customEmojiImage(e, ink = '#111') {
 export const sabresImage = (color) => image('sabres' + color, svgDoc(sabresPath(color), box(SABRES_BOX)));
 export const SABRES_RATIO = SABRES_BOX[3] / SABRES_BOX[2];   // Höhe : Breite
 export const raceFlagImage = () => image('race-flag', svgDoc(flag('sc-rf-', { text: false, left: true })));
+export const beerImage = () => image('beer', svgDoc(beer('sc-btc-'), box(BEER_BOX)));
+export const BEER_RATIO = BEER_BOX[3] / BEER_BOX[2];   // Höhe : Breite
 
 // ⚔️ / 🏴‍☠️ im Text durch das Bild ersetzen. Das Zeichen bleibt als <title> erhalten,
 // damit textContent gleich bleibt (der Code vergleicht an manchen Stellen Emojis).
@@ -136,7 +194,8 @@ export function installBrand() {
   const sprite = document.createElementNS(NS, 'svg');
   sprite.setAttribute('aria-hidden', 'true');
   sprite.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
-  sprite.innerHTML = CUSTOM_EMOJIS.map((c) => `<symbol id="${c.id}" viewBox="0 0 100 100">${c.symbol()}</symbol>`).join('');
+  sprite.innerHTML = CUSTOM_EMOJIS.map((c) => `<symbol id="${c.id}" viewBox="0 0 100 100">${c.symbol()}</symbol>`).join('')
+    + `<symbol id="sc-beer" viewBox="${box(BEER_BOX)}">${beer('sc-bt-')}</symbol>`;
   document.body.prepend(sprite);
   // Hintergrundbilder für die Verstecke (Quiz-Wasserzeichen, Flaggschiff)
   const css = document.documentElement.style;

@@ -1,6 +1,6 @@
 // Tabelle: Season · Ewig · Archiv – dazu Season-Banner, Siegerehrung, Rückblick und Season-Start
 import { GAMES } from './config.js';
-import { h, add, modal, nameTag, errorText, ts, segmented, fmtDate, lastDay, leftText, hasCrown, plural } from './ui.js';
+import { h, add, modal, nameTag, errorText, ts, segmented, fmtDate, lastDay, leftText, hasCrown, plural, beerIcon } from './ui.js';
 import { S, sb, seasonByNum, focusSeason, isBeta, loadShop, tierOf } from './core.js';
 import { placeOf } from './profile.js';
 
@@ -10,6 +10,7 @@ let view = 'season';
 // Sortierung wie überall: Punkte, mehr Siege, weniger Spiele, Name
 const order = (a, b) => b.points - a.points || b.wins - a.wins || a.games - b.games || a.name.localeCompare(b.name);
 
+// rows aus season_board oder leaderboard (dort mit bonus = Extrapunkte für Season-Plätze, schon in points enthalten)
 export function boardTable(rows) {
   const sorted = [...rows].sort(order);
   return h('table', { class: 'board-table' },
@@ -21,7 +22,7 @@ export function boardTable(rows) {
         h('td', {}, nameTag(S.players.get(r.id) || r, { link: true })),
         h('td', {}, r.games),
         h('td', { class: 'c-win' }, r.wins), h('td', { class: 'c-draw' }, r.draws), h('td', { class: 'c-loss' }, r.losses),
-        h('td', { class: 'pts' }, r.points));
+        h('td', { class: 'pts' }, r.points, r.bonus > 0 ? h('small', { class: 'pts-bonus', title: 'Extrapunkte für Season-Plätze' }, `🏆+${r.bonus}`) : null));
     })));
 }
 
@@ -55,7 +56,7 @@ async function drawSeason(box) {
   add(box, seasonBanner(s), boardTable(data || []),
     h('p', { class: 'hint' }, 'Sieg 3 · Unentschieden 1 · Niederlage 0. Freundschaftsspiele zählen nicht.'),
     s.closed_at && s.num >= 1
-      ? h('p', { class: 'hint' }, 'Bis die nächste Season startet, zählen Spiele nur für die ewige Tabelle und für Tokens.')
+      ? h('p', { class: 'hint' }, 'Bis die nächste Season startet, zählen Spiele nur für die ewige Tabelle und fürs Bier.')
       : null);
 }
 
@@ -66,7 +67,8 @@ async function drawAll(box) {
   box.append(
     h('p', { class: 'muted small' }, isBeta() ? 'Alle Spiele seit dem Start (Beta).' : 'Alle Spiele seit Season 1 – über alle Seasons hinweg.'),
     boardTable(data || []),
-    h('p', { class: 'hint' }, 'Sieg 3 · Unentschieden 1 · Niederlage 0. Freundschaftsspiele zählen nicht.'));
+    h('p', { class: 'hint' }, 'Sieg 3 · Unentschieden 1 · Niederlage 0. Freundschaftsspiele zählen nicht.'),
+    h('p', { class: 'hint' }, '🏆 Extrapunkte für Season-Plätze: Platz 1 +15, Platz 2 +10, Platz 3 +5 – sind in den Punkten schon drin.'));
 }
 
 async function drawArchive(box) {
@@ -181,8 +183,9 @@ export async function showCeremony(s, onClose) {
       : h('p', { class: 'muted' }, 'In dieser Season hat niemand Punkte geholt.'),
     champ ? h('p', {}, '👑 ', nameTag(champ), ' trägt die Krone bis zur nächsten Siegerehrung.') : null,
     prize && champ ? h('p', {}, h('span', { class: 'prize-emoji' }, prize.emoji), ' gehört jetzt ', nameTag(champ), ' – ganz exklusiv.') : null,
-    mineT ? h('p', { class: 'ok' }, `Du bist auf Platz ${mineT.place}! +${{ 1: 5, 2: 3, 3: 1 }[mineT.place] || 0} 🪙`) : null,
-    h('p', { class: 'hint' }, 'Platz 1 bis 3 bekommen Pokale fürs Profil und Tokens: +5, +3, +1 (wer mindestens 1 Punkt hat).'),
+    mineT ? h('p', { class: 'ok' }, `Du bist auf Platz ${mineT.place}! +${{ 1: 5, 2: 3, 3: 1 }[mineT.place] || 0} Bier `, beerIcon(),
+      ` und +${{ 1: 15, 2: 10, 3: 5 }[mineT.place] || 0} Punkte in der ewigen Tabelle`) : null,
+    h('p', { class: 'hint' }, 'Platz 1 bis 3 bekommen Pokale fürs Profil, Bier (+5, +3, +1) und Extrapunkte für die ewige Tabelle (+15, +10, +5) – wer mindestens 1 Punkt hat.'),
     h('div', { class: 'btn-row' },
       s.recap ? h('button', { class: 'btn ghost', onclick: () => { close(); showRecap(s, onClose); } }, 'Rückblick') : null,
       h('button', { class: 'btn', onclick: () => close() }, 'Schließen'))),
@@ -226,20 +229,22 @@ function showSeasonStart(s, onClose) {
     s.num === 1
       ? h('div', { class: 'notice' },
           h('p', {}, 'Die Beta ist vorbei – ihr Endstand steht im Archiv.'),
-          h('p', {}, 'Jetzt fangen alle bei 0 an: Season-Tabelle, ewige Tabelle und Tokens. Dafür gibt’s 3 🪙 Startgeschenk. Deine gekauften Emojis bleiben dir.'))
-      : h('p', { class: 'muted small' }, 'Die Season-Tabelle fängt bei 0 an. Ewige Tabelle, Tokens und Emojis bleiben.'),
+          h('p', {}, 'Jetzt fangen alle bei 0 an: Season-Tabelle, ewige Tabelle und Bier. Dafür gibt’s 3 Bier Startgeschenk. Deine gekauften Emojis bleiben dir.'))
+      : h('p', { class: 'muted small' }, 'Die Season-Tabelle fängt bei 0 an. Ewige Tabelle, Bier und Emojis bleiben.'),
     h('button', { class: 'btn', onclick: () => close() }, 'Los geht’s!')),
   { onClose });
 }
 
-// Einmal pro Handy: Siegerehrung nach dem Season-Ende, danach Hinweis auf die neue Season
+// Einmal pro Handy: Siegerehrung nach dem Season-Ende, danach Hinweis auf die neue Season.
+// Ergebnis: true = gerade wird etwas gezeigt (dann wartet die Ankündigung)
 let eventsBusy = false;
 const seenKey = (kind, num) => `sc_seen_${kind}_${num}`;
 function seen(kind, num) { try { return localStorage.getItem(seenKey(kind, num)) === '1'; } catch { return true; } }
 function markSeen(kind, num) { try { localStorage.setItem(seenKey(kind, num), '1'); } catch { /* egal */ } }
 
 export async function checkSeasonEvents() {
-  if (eventsBusy || !S.me || S.inMatch || S.practice || document.querySelector('.modal-back')) return;
+  if (eventsBusy) return true;
+  if (!S.me || S.inMatch || S.practice || document.querySelector('.modal-back')) return false;
   let joined = 0;
   try { joined = Number(localStorage.getItem('sc_joined')) || 0; } catch { /* egal */ }
   const now = Date.now() + S.timeOffset;
@@ -251,7 +256,7 @@ export async function checkSeasonEvents() {
     eventsBusy = true;
     try { await showCeremony(cer, () => { eventsBusy = false; setTimeout(checkSeasonEvents, 300); }); }
     catch (e) { eventsBusy = false; }
-    return;
+    return true;
   }
   const cur = seasonByNum(S.seasonNum);
   if (cur && cur.num >= 1 && fresh(cur.starts_at) && !seen('start', cur.num)) {
@@ -259,5 +264,7 @@ export async function checkSeasonEvents() {
     if (!S.items.length) await loadShop().catch(() => {});
     eventsBusy = true;
     showSeasonStart(cur, () => { eventsBusy = false; });
+    return true;
   }
+  return false;
 }

@@ -2,7 +2,7 @@
 // Ablauf (vom Server gesteuert): Countdown → 7× (Frage 15 s → Auflösung 8 s) → Ergebnis.
 // Countdown und Auflösung lassen sich abkürzen: Tippen beide auf „Los!“ bzw. „Weiter“,
 // geht es sofort weiter (Server-Funktion quiz_go).
-import { h, nameTag, ts } from './ui.js';
+import { h, nameTag, ts, beerIcon } from './ui.js';
 
 const CATS = {
   klo: ['🚽', 'Körper & Klo'],
@@ -112,6 +112,7 @@ export function createView(ctx) {
       h('h3', {}, 'Quiz-Duell'),
       h('p', {}, `${Number(s.total) || 7} Fragen · je ${SECONDS.question} Sekunden`),
       h('p', { class: 'muted' }, 'Ihr bekommt beide gleichzeitig dieselbe Frage. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.'),
+      s.bottle ? h('p', { class: 'bottle-hint' }, beerIcon(), ' In diesem Quiz steckt eine Bierflaschen-Frage!') : null,
       els.num,
       h('p', { class: 'muted small' }, 'Tippt ihr beide auf „Los!“, geht es sofort los.'),
       els.go, els.ready));
@@ -134,6 +135,7 @@ export function createView(ctx) {
       secs: h('div', { class: 'qz-secs' }),
       answers,
       info: h('div', { class: 'qz-info' }),
+      beer: h('div', { class: 'qz-beer', hidden: true }),
       fact: h('div', { class: 'qz-fact', hidden: true }),
       next: h('div', { class: 'qz-next muted' }),
       ...goButtons(),
@@ -142,6 +144,7 @@ export function createView(ctx) {
       h('div', { class: 'qz-top' }, h('div', { class: 'qz-progress' }, els.count, els.dots), els.secs),
       h('div', { class: 'qz-card' },
         h('div', { class: 'qz-cat' }, `${icon} ${label}`),
+        els.beer,
         h('div', { class: 'qz-q' }, s.q || ''),
         h('div', { class: 'qz-answers' }, answers)),
       els.info, els.fact, els.go, els.ready, els.next);
@@ -161,6 +164,19 @@ export function createView(ctx) {
       if (e) cls = isNum(e['c' + me]) && e['c' + me] === e.ok ? 'ok' : 'bad';
       if (i === qi) cls += ' cur';
       els.dots.append(h('i', { class: cls.trim() || null }));
+    }
+
+    // Bierflaschen-Frage: wer richtig antwortet (bei beiden: der Schnellere), bekommt +1 Bier
+    const bt = s.bottle && typeof s.bottle === 'object' ? s.bottle : null;
+    const beerQ = !!bt && Number(bt.qi) === qi;
+    els.beer.hidden = !beerQ;
+    if (beerQ) {
+      const by = s.phase === 'reveal' ? bt.by : null;
+      els.beer.replaceChildren(beerIcon(), ' ',
+        by == null ? h('span', {}, h('b', {}, 'Bierflaschen-Frage: '), 'Wer richtig antwortet – bei beiden der Schnellere –, bekommt +1 Bier.')
+          : by === me ? h('b', {}, 'Die Bierflasche gehört dir! +1 Bier')
+            : by === op ? h('span', {}, 'Die Bierflasche geht an ', nameTag(opp), '.')
+              : h('span', {}, 'Keiner hat die Bierflasche geschnappt.'));
     }
 
     if (s.phase === 'question') {
@@ -213,10 +229,16 @@ export function createView(ctx) {
         h('span', { class: 'qz-mark' }, !has ? '–' : right ? '✓' : '✗'),
         h('span', { class: 'qz-said' }, nameTag(p), ': ', has ? (e.a || [])[c] : 'keine Antwort'));
     };
+    const bt = s.bottle && typeof s.bottle === 'object' ? s.bottle : null;
+    const beerLine = (i) => {
+      if (!bt || Number(bt.qi) !== i) return null;
+      const who = bt.by === me ? ctx.me : bt.by === op ? opp : null;
+      return h('span', { class: 'qz-beer-mark' }, ' · ', beerIcon(), who ? [' ', nameTag(who)] : ' keiner');
+    };
     hist.forEach((e, i) => {
       const [icon, label] = cat(e.cat);
       root.append(h('div', { class: 'qz-item' },
-        h('div', { class: 'qz-cat' }, `${i + 1}. ${icon} ${label}`, e.cut ? ' · abgebrochen, zählt nicht' : ''),
+        h('div', { class: 'qz-cat' }, `${i + 1}. ${icon} ${label}`, e.cut ? ' · abgebrochen, zählt nicht' : '', beerLine(i)),
         h('div', { class: 'qz-q' }, e.q || ''),
         h('div', { class: 'qz-sol' }, '✓ ', (e.a || [])[e.ok] ?? ''),
         line(ctx.me, e['c' + me], e),

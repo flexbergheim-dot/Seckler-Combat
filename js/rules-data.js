@@ -7,7 +7,31 @@ export const GENERAL = [
   'Gespielt wird live: Wer die App länger als 60 Sekunden verlässt, verliert. Sind beide länger als 3 Minuten weg, wird das Spiel abgebrochen und zählt nicht.',
   '„Aufgeben“ zählt als Niederlage.',
   'Pro Spiel kannst du 3 Emojis schicken, dazu 1 mit der Einladung und 1 nach dem Spiel.',
-  'In jeder Season wird neu gezählt. Platz 1 bis 3 bekommen Pokale und Tokens, Platz 1 die Krone 👑 und ein eigenes Emoji.',
+  'In jeder Season wird neu gezählt. Platz 1 bis 3 bekommen Pokale, Bier und Extrapunkte für die ewige Tabelle (+15, +10, +5), Platz 1 die Krone 👑 und ein eigenes Emoji.',
+];
+
+// So verdienst du Bier – muss zur Datenbank passen (register, private.sync_tokens, private.match_bonus,
+// close_season). [Symbol, Text, Bier]; Symbol 'beer' = Bild der Bierflasche. Easter Eggs stehen hier absichtlich nicht.
+export const EARN = [
+  ['🎁', 'Startgeschenk', '3'],
+  ['🏆', 'Alle 5 Siege in Wertungsspielen', '+1'],
+  ['🔥', '3 Siege am Stück (6 am Stück noch mal usw.)', '+1'],
+  ['🫂', 'Trostpreis: alle 10 Niederlagen', '+1'],
+  ['🥇', 'Season-Ende: Platz 1 · 2 · 3', '+5 · +3 · +1'],
+];
+export const EARN_GAME = [
+  ['beer', 'Bierflasche im Spiel: in etwa jedem 2. Spiel ist eine versteckt – wer sie zuerst erwischt', '+1'],
+  ['🧠', 'Quiz: alle 7 Fragen richtig', '+2'],
+  ['🏅', 'Rekord gebrochen: du verbesserst einen Rekord in der Rekordliste (außer Dauerbrenner)', '+3'],
+  ['🚢', 'Weiße Weste: Schiffe versenken gewinnen, ohne dass eins deiner Schiffe sinkt', '+2'],
+  ['🔴', 'Blitzsieg: 4 gewinnt mit höchstens 6 eigenen Steinen gewinnen', '+1'],
+  ['🦘', 'Ohne Absturz: Hüpf-Rennen gewinnen, ohne einmal runterzufallen', '+1'],
+  ['👑', 'Königsmörder: gegen die aktuelle Nummer 1 der Season-Tabelle gewinnen', '+1'],
+];
+export const EARN_NOTES = [
+  'Bierflaschen und Boni gibt es in Wertungs- und Freundschaftsspielen, beim Üben nicht.',
+  'Siege, Serien, Trostpreis und Rekorde zählen nur in Wertungsspielen.',
+  'Weiße Weste, Blitzsieg, Ohne Absturz und Königsmörder gibt es nur, wenn du wirklich gewinnst – nicht, wenn der andere aufgibt oder die App verlässt.',
 ];
 
 export const RULES = {
@@ -19,6 +43,8 @@ export const RULES = {
       'Für jeden Zug hast du 20 Sekunden – sonst setzt die App einen zufälligen Stein für dich.',
       'Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg –, gewinnt.',
       'Ist das Feld voll und keiner hat 4 in einer Reihe, ist es unentschieden.',
+      'In etwa jedem 2. Spiel steht in der oberen Hälfte eine Bierflasche: Wessen Stein dort landet, bekommt +1 Bier.',
+      'Blitzsieg: Gewinnst du mit höchstens 6 eigenen Steinen, gibt es +1 Bier extra.',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Steine`] },
     tutorial: [
@@ -36,6 +62,8 @@ export const RULES = {
       'Treffer = du darfst gleich nochmal schießen. Daneben = dein Gegner ist dran.',
       'Für jeden Schuss hast du 20 Sekunden – sonst schießt die App zufällig für dich.',
       'Wer zuerst alle Schiffe des Gegners versenkt, gewinnt.',
+      'In etwa jedem 2. Spiel ist eine Bierflasche versteckt – auf beiden Meeren im selben Feld. Wer dieses Feld zuerst beschießt, bekommt +1 Bier. Es ist ein ganz normaler Schuss.',
+      'Weiße Weste: Gewinnst du, ohne dass eins deiner Schiffe versenkt wurde, gibt es +2 Bier extra.',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Schüsse`] },
     tutorial: [
@@ -53,6 +81,8 @@ export const RULES = {
       'Tippt ihr beide auf „Weiter“, kommt sofort die nächste Frage (sonst nach 8 Sekunden). Vor der ersten Frage startet „Los!“ das Quiz.',
       'Jede richtige Antwort gibt einen Punkt. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.',
       'Themen pro Spiel: 2 × Liebe & Sex, 2 × Körper & Klo und 3 Fragen aus den anderen Themen.',
+      'In etwa jedem 2. Spiel ist eine der Fragen eine Bierflaschen-Frage: Wer sie richtig beantwortet, bekommt +1 Bier – habt ihr beide recht, der Schnellere.',
+      'Alle 7 Fragen richtig: +2 Bier extra.',
     ],
     records: { best: ['🧠', 'Meiste richtige Antworten', (v) => `${v} von 7`] },
     tutorial: [
@@ -68,17 +98,21 @@ export const RULES = {
       'Halte die linke oder rechte Bildschirmhälfte gedrückt, um zu lenken. Gesprungen wird von allein.',
       'Wer rechts rausspringt, kommt links wieder rein (und umgekehrt).',
       'Federn schießen dich hoch, brüchige Plattformen halten nur einen Sprung, manche Plattformen bewegen sich.',
-      'In den Schatztruhen steckt eine Überraschung: Störaktionen gegen deinen Gegner – ❄️ Einfrieren (2 s), 🖋️ Tintenklecks (3 s), 🔄 links und rechts vertauscht (4 s), 🪨 schwer, also nur ⅔ so hoch (4 s) – oder ein 🛡️ Schild, das die nächste Störaktion abwehrt.',
+      'Vorsicht, Fallen: Manche Federn brechen samt Plattform weg, und ein paar ganz normal aussehende Plattformen sind morsch. Du fällst durch – nach 5 Sekunden wächst die Plattform nach. Die Fallen sind bei euch beiden an derselben Stelle.',
+      'In den Schatztruhen steckt eine Überraschung: Störaktionen gegen deinen Gegner – ❄️ Einfrieren (2 s), 🖋️ Tintenklecks (3 s), 🔄 links und rechts vertauscht (4 s), 🪨 schwer, also nur ⅔ so hoch (4 s), 🌬️ Windstoß (3 s), 🔦 Licht aus (3 s), 💣 Falltür (seine nächste Plattform bricht weg) – oder etwas für dich: ein 🛡️ Schild, das die nächste Störaktion abwehrt, oder ein 🚀 Mini-Jetpack (1 s nach oben).',
+      'Eigentor: Ab und zu (etwa jedes 5. Mal) geht eine Störaktion nach hinten los und trifft dich selbst. Ein Schild schützt auch davor.',
       '5 Fahnen teilen die Strecke. Fällst du runter, geht es an der letzten Fahne weiter.',
-      'Wer weit hinten liegt, bekommt alle 10 Sekunden einen 🚀 Booster: 3 höhere, schnellere Sprünge.',
+      'Wer weit hinten liegt, bekommt alle 10 Sekunden einen ⚡ Booster: 3 höhere, schnellere Sprünge.',
+      'In etwa jedem 2. Rennen schwebt irgendwo an einer schwer erreichbaren Stelle eine Bierflasche: Wer sie zuerst berührt, bekommt +1 Bier – beim anderen ist sie dann weg.',
       'Wer zuerst im Ziel ist, gewinnt. Weniger als eine halbe Sekunde Abstand ist unentschieden – nach 3 Minuten ohne Ziel auch.',
+      'Ohne Absturz: Gewinnst du, ohne einmal runterzufallen, gibt es +1 Bier extra.',
     ],
     records: { fast: ['⚡', 'Bestzeit', (v) => `${(v / 1000).toFixed(1).replace('.', ',')} s`] },
     practice: true,
     tutorial: [
       { art: 'jpSteer', title: 'Lenken', text: 'Halte die linke oder rechte Hälfte gedrückt, um zu lenken. Gesprungen wird von allein.' },
       { art: 'jpUp', title: 'Nach oben', text: 'Spring von Plattform zu Plattform nach oben. Rechts raus = links wieder rein. Federn schießen dich hoch.' },
-      { art: 'jpChest', title: 'Schatztruhen', text: 'Spring in eine Truhe: Meist steckt eine Störaktion für deinen Gegner drin – oder ein Schild für dich.' },
+      { art: 'jpChest', title: 'Schatztruhen', text: 'Spring in eine Truhe: Meist steckt eine Störaktion für deinen Gegner drin – oder ein Schild oder Jetpack für dich. Ab und zu geht eine Störaktion nach hinten los!' },
       { art: 'jpGoal', title: 'Ab ins Ziel', text: 'Fällst du runter, geht es an der letzten Fahne weiter. Wer zuerst im Ziel ist, gewinnt.' },
     ],
   },

@@ -1,8 +1,8 @@
-// Profil – das eigene und das von Kollegen (gleich aufgebaut) – und „PIN ändern“
-import { GAMES } from './config.js';
+// Profil – das eigene und das von Kollegen (gleich aufgebaut) – „Profil ändern“ und „PIN ändern“
+import { GAMES, COLORS } from './config.js';
 import { h, add, modal, toast, nameTag, errorText, hasCrown, fmtDate } from './ui.js';
-import { S, sb, rpc, ownedBy, seasonByNum, isBeta, tierOf } from './core.js';
-import { challengeDialog, canChallenge } from './app.js';
+import { S, sb, rpc, ownedBy, seasonByNum, isBeta, tierOf, loadPlayers, livePlayers, loadRenames } from './core.js';
+import { challengeDialog, canChallenge, isSingleEmoji, renderMain } from './app.js';
 
 const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
@@ -42,6 +42,7 @@ export async function renderProfile(el, id) {
     !mine && canChallenge(p)
       ? h('button', { class: 'btn profile-play', onclick: () => challengeDialog({ opponent: p }) }, 'Spielen')
       : null,
+    mine ? h('button', { class: 'btn ghost small profile-edit', onclick: () => editProfile() }, '✏️ Name, Emoji & Farbe ändern') : null,
     h('p', { class: 'stats-title' }, isBeta() ? 'Beta (Season 0)' : 'Ewige Tabelle'),
     stats, seasonLine,
     mine ? null : h('h3', {}, 'Bilanz gegen dich'),
@@ -75,6 +76,7 @@ export async function renderProfile(el, id) {
   const r = (lb && lb.data) || { points: 0, games: 0, wins: 0, draws: 0, losses: 0 };
   [['Punkte', r.points, ''], ['Spiele', r.games, ''], ['Siege', r.wins, 'win'], ['Unentsch.', r.draws, 'draw'], ['Niederl.', r.losses, 'loss']]
     .forEach(([l, v, c]) => stats.append(h('div', { class: 'stat' + (c ? ' ' + c : '') }, h('b', {}, v), h('span', {}, l))));
+  if (r.bonus > 0) stats.after(h('p', { class: 'hint stats-bonus' }, `🏆 Darin ${r.bonus} Extrapunkte für Season-Plätze.`));
 
   // Laufende Season
   if (sbRows && sbRows.data && sbRows.data.length) {
@@ -131,7 +133,7 @@ export async function renderProfile(el, id) {
   }
   if (emojis.length) {
     emoBox.append(h('div', { class: 'emo-grid' }, emojis.map((it) =>
-      h('span', { class: `emo-chip t${tierOf(it)}`, title: it.kind === 'prize' ? `Sieger-Emoji Season ${it.season}` : `${it.price} Tokens` },
+      h('span', { class: `emo-chip t${tierOf(it)}`, title: it.kind === 'prize' ? `Sieger-Emoji Season ${it.season}` : `${it.price} Bier` },
         it.emoji, it.kind === 'prize' ? h('small', {}, '🏆') : null))));
   }
   if (!trophies.length && !emojis.length) {
@@ -152,6 +154,88 @@ export async function renderProfile(el, id) {
       h('span', { class: 'spacer' }),
       m.ranked ? h('small', { class: 'muted' }, fmtDate(m.finished_at, false)) : h('small', { class: 'muted' }, 'Freundschaft'));
   })));
+}
+
+// ---------------------------------------------------------------------
+// Name, Emoji und Farbe ändern – jederzeit, mit denselben Regeln wie bei der Anmeldung
+// (jeder Name, jedes Emoji und jede Farbe nur einmal). Die anderen sehen einen Tag lang
+// in der Lobby „🦊 Max heißt jetzt 🐺 Maxi“.
+// ---------------------------------------------------------------------
+export async function editProfile() {
+  await loadPlayers().catch(() => {});
+  const me = S.me;
+  const others = livePlayers().filter((p) => p.id !== me.id);
+  const usedName = new Set(others.map((p) => p.name.toLowerCase()));
+  const usedEmoji = new Set(others.map((p) => p.emoji));
+  const usedColor = new Set(others.map((p) => p.color.toUpperCase()));
+  let color = me.color.toUpperCase();
+
+  const nameIn = h('input', { class: 'input', maxlength: 16, value: me.name, autocomplete: 'off' });
+  const emojiIn = h('input', { class: 'input emoji-input', maxlength: 16, value: me.emoji, autocomplete: 'off' });
+  const emojiHint = h('p', { class: 'hint' });
+  const err = h('p', { class: 'error' });
+  const preview = h('div', { class: 'preview' });
+  const update = () => {
+    const e = emojiIn.value.trim();
+    preview.replaceChildren(h('span', { class: 'emoji' }, isSingleEmoji(e) ? e : '❔'),
+      h('span', { class: 'name', style: { color } }, nameIn.value.trim() || me.name));
+    if (e && !isSingleEmoji(e)) emojiHint.textContent = 'Bitte genau ein Emoji.';
+    else if (usedEmoji.has(e)) emojiHint.textContent = 'Dieses Emoji ist schon vergeben.';
+    else emojiHint.textContent = 'Tippe ins Feld und wähle ein Emoji aus deiner Tastatur.';
+  };
+  nameIn.addEventListener('input', update);
+  emojiIn.addEventListener('input', update);
+
+  const swatches = h('div', { class: 'colors' }, COLORS.map(([label, tones]) =>
+    h('div', { class: 'color-row' },
+      h('span', { class: 'color-label' }, label),
+      tones.map((c) => {
+        const taken = usedColor.has(c.toUpperCase());
+        const b = h('button', {
+          type: 'button', class: 'swatch' + (taken ? ' taken' : '') + (c.toUpperCase() === color ? ' sel' : ''),
+          style: { background: c }, disabled: taken, title: taken ? 'vergeben' : c,
+        });
+        b.addEventListener('click', () => {
+          color = c.toUpperCase();
+          swatches.querySelectorAll('.swatch').forEach((x) => x.classList.remove('sel'));
+          b.classList.add('sel');
+          update();
+        });
+        return b;
+      }))));
+
+  const btn = h('button', { class: 'btn' }, 'Speichern');
+  const close = modal(h('div', { class: 'form profile-form' },
+    h('h3', { class: 'center' }, '✏️ Profil ändern'),
+    preview,
+    h('label', {}, 'Name'), nameIn,
+    h('label', {}, 'Dein Emoji'), emojiIn, emojiHint,
+    h('label', {}, 'Deine Farbe'), swatches,
+    err,
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Abbrechen'), btn),
+    h('p', { class: 'hint center' }, 'Änderst du Name oder Emoji, steht einen Tag lang in der Lobby, wie du vorher geheißen hast.')));
+  update();
+
+  btn.addEventListener('click', async () => {
+    err.textContent = '';
+    const name = nameIn.value.trim(), emoji = emojiIn.value.trim();
+    if (name.length < 2) return (err.textContent = 'Der Name muss mindestens 2 Zeichen haben.');
+    if (usedName.has(name.toLowerCase())) return (err.textContent = 'Diesen Namen gibt es schon.');
+    if (!isSingleEmoji(emoji)) return (err.textContent = 'Bitte wähle genau ein Emoji.');
+    if (usedEmoji.has(emoji)) return (err.textContent = 'Dieses Emoji hat schon jemand.');
+    if (name === me.name && emoji === me.emoji && color === me.color.toUpperCase()) { close(); return; }
+    btn.disabled = true;
+    try {
+      await rpc('update_profile', { p_token: S.token, p_name: name, p_emoji: emoji, p_color: color });
+      await Promise.all([loadPlayers(), loadRenames().catch(() => {})]);
+      close();
+      toast('Dein Profil ist geändert ✓');
+      renderMain();
+    } catch (e) {
+      err.textContent = errorText(e);
+      btn.disabled = false;
+    }
+  });
 }
 
 // ---------------------------------------------------------------------

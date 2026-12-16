@@ -6,6 +6,7 @@ import { GENERAL, RULES, COMMON_RECORDS } from './rules-data.js';
 import { ART } from './tutorial-art.js';
 import { openPage, challengeDialog } from './app.js';
 import { startPractice } from './practice.js';
+import { earnBox } from './shop.js';
 
 // King = die meisten Punkte in diesem Spiel (bei Gleichstand: mehr Siege, dann weniger Spiele)
 async function loadKings() {
@@ -32,7 +33,10 @@ export function renderRules(el) {
         h('span', { class: 'rule-arrow' }, '›'));
     })),
     h('h3', {}, 'Für alle Spiele'),
-    h('ul', { class: 'rule-list' }, GENERAL.map((t) => h('li', {}, t))));
+    h('ul', { class: 'rule-list' }, GENERAL.map((t) => h('li', {}, t))),
+    h('h3', {}, 'So verdienst du Bier'),
+    h('p', { class: 'muted small' }, 'Mit Bier bezahlst du im Shop deine Emojis.'),
+    earnBox());
   loadKings().then((map) => {
     for (const [game, k] of map) {
       const box = kingEls.get(game);

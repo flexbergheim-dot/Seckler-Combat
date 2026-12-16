@@ -4,7 +4,7 @@
 // Funk-Kanal; hakt der, gibt es den Fortschritt und die Störaktionen trotzdem über den Server.
 import { sb } from './core.js';
 import { h, ts } from './ui.js';
-import { sabresImage, SABRES_RATIO, raceFlagImage, customEmojiImage, customEmojiFoot } from './brand.js';
+import { sabresImage, SABRES_RATIO, raceFlagImage, customEmojiImage, customEmojiFoot, beerImage, BEER_RATIO } from './brand.js';
 import * as E from './jump-engine.js';
 
 const STEP = 1 / 120;                 // Rechenschritt der Physik (s)
@@ -19,19 +19,33 @@ const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", s
 const TEXT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 // Nur zum Testen auf dem eigenen Rechner: der Computer steuert (nie auf der echten Seite)
 const AUTO = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('sc_autopilot') === '1';
+// Eigentor-Wahrscheinlichkeit (zum Testen lokal einstellbar)
+const ownGoalChance = () => (AUTO && localStorage.getItem('sc_owngoal') != null ? Number(localStorage.getItem('sc_owngoal')) : E.OWN_GOAL);
 
-// Inhalt der Schatztruhen (practice: Text beim Üben, da gibt es keinen Gegner)
+// Inhalt der Schatztruhen (practice: Text beim Üben, da gibt es keinen Gegner; self: Text beim Eigentor)
 const KIND = {
   freeze: { icon: '❄️', name: 'das Einfrieren', sent: (o) => `❄️ ${o} hängt 2 Sekunden fest!`, got: (o) => `❄️ ${o} hat dich eingefroren!`,
-    practice: '❄️ Einfrieren – im Rennen hängt dein Gegner jetzt 2 s fest' },
+    self: '❄️ Du hast dich selbst eingefroren!', practice: '❄️ Einfrieren – im Rennen hängt dein Gegner jetzt 2 s fest' },
   ink:    { icon: '🖋️', name: 'den Tintenklecks', sent: (o) => `🖋️ Tintenklecks für ${o}!`, got: (o) => `🖋️ Tintenklecks von ${o}!`,
-    practice: '🖋️ Tintenklecks – im Rennen sieht dein Gegner 3 s fast nichts' },
+    self: '🖋️ Die Tinte ist bei dir gelandet!', practice: '🖋️ Tintenklecks – im Rennen sieht dein Gegner 3 s fast nichts' },
   swap:   { icon: '🔄', name: 'das Vertauschen', sent: (o) => `🔄 ${o} lenkt jetzt verkehrt herum!`, got: (o) => `🔄 ${o} hat links und rechts vertauscht!`,
-    practice: '🔄 Vertauschen – im Rennen lenkt dein Gegner 4 s verkehrt herum' },
+    self: '🔄 Bei dir sind jetzt links und rechts vertauscht!', practice: '🔄 Vertauschen – im Rennen lenkt dein Gegner 4 s verkehrt herum' },
   heavy:  { icon: '🪨', name: 'das Schwer-Machen', sent: (o) => `🪨 ${o} ist jetzt schwer!`, got: (o) => `🪨 ${o} hat dich schwer gemacht!`,
-    practice: '🪨 Schwer – im Rennen springt dein Gegner 4 s nur ⅔ so hoch' },
+    self: '🪨 Jetzt bist du selbst schwer!', practice: '🪨 Schwer – im Rennen springt dein Gegner 4 s nur ⅔ so hoch' },
+  wind:   { icon: '🌬️', name: 'den Windstoß', sent: (o) => `🌬️ Windstoß für ${o}!`, got: (o) => `🌬️ ${o} hat dir einen Windstoß geschickt!`,
+    self: '🌬️ Der Windstoß erwischt dich selbst!', practice: '🌬️ Windstoß – im Rennen weht es deinen Gegner 3 s zur Seite' },
+  dark:   { icon: '🔦', name: 'das Licht-aus', sent: (o) => `🔦 Bei ${o} geht das Licht aus!`, got: (o) => `🔦 ${o} hat dir das Licht ausgemacht!`,
+    self: '🔦 Bei dir geht das Licht aus!', practice: '🔦 Licht aus – im Rennen sieht dein Gegner 3 s nur noch einen Lichtkreis' },
+  trap:   { icon: '💣', name: 'die Falltür', sent: (o) => `💣 Falltür für ${o}!`, got: (o) => `💣 ${o} hat dir eine Falltür gestellt – deine nächste Plattform bricht weg!`,
+    self: '💣 Deine eigene nächste Plattform bricht weg!', practice: '💣 Falltür – im Rennen bricht die nächste Plattform deines Gegners weg' },
   shield: { icon: '🛡️', name: 'Schild', sent: () => '🛡️ Schild! Die nächste Störaktion prallt ab.',
     practice: '🛡️ Schild! Die nächste Störaktion prallt ab.' },
+  jet:    { icon: '🚀', name: 'Mini-Jetpack', sent: () => '🚀 Mini-Jetpack! Ab nach oben!', practice: '🚀 Mini-Jetpack! Ab nach oben!' },
+};
+const TRAP_TEXT = {
+  door: '💣 Falltür! Die Plattform bricht weg.',
+  spring: '💥 Die Feder war eine Falle!',
+  crumble: '💥 Die Plattform war morsch!',
 };
 
 const secs = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
@@ -81,6 +95,9 @@ export function createView(ctx) {
   const crumbs = [];        // Bruchstücke zerbrochener Plattformen
   let blots = [];           // Tintenkleckse
   const opp = { snaps: [], h: 0, fin: false, lastMsg: -1e9, frozen: false };
+  let bottleTaken = false;  // Bierflasche schon weg (einer hat sie)
+  let bottleBusy = false;
+  let darkCv = null;        // „Licht aus“: Ebene mit dem Lichtkreis
   const keys = { left: false, right: false };
   const pointers = new Map();
   let autoOn = AUTO;
@@ -102,7 +119,7 @@ export function createView(ctx) {
   function openChannel(matchId) {
     chan = sb.channel('jump-' + matchId, { config: { broadcast: { self: false } } });
     chan.on('broadcast', { event: 'pos' }, ({ payload }) => onPos(payload))
-      .on('broadcast', { event: 'hit' }, ({ payload }) => payload && onHit(payload.from, payload.id, payload.k, null))
+      .on('broadcast', { event: 'hit' }, ({ payload }) => payload && onHit(payload.from, payload.id, payload.k, null, !!payload.self))
       .on('broadcast', { event: 'ack' }, ({ payload }) => {
         if (payload && payload.to === meN() && payload.blocked && !ended) say(`🛡️ ${oppName()} hatte ein Schild – abgewehrt.`);
       })
@@ -135,22 +152,29 @@ export function createView(ctx) {
     if (!ended && myMs == null) say(`🏁 ${oppName()} ist im Ziel!`, 3);
   }
 
-  // Störaktion vom Gegner (live oder über den Server; jede zählt nur einmal)
-  function onHit(from, id, kind, at) {
-    if (from !== oppN() || !KIND[kind] || kind === 'shield') return;
-    const key = `${from}:${id}`;
+  // Störaktion (live oder über den Server; jede zählt nur einmal). from: wer die Truhe geöffnet hat.
+  // self = Eigentor: trifft den, der sie geöffnet hat – mich selbst (from = ich) oder den Gegner (dann nur eine Meldung).
+  function onHit(from, id, kind, at, self = false) {
+    if (!KIND[kind] || E.SELF_KINDS.includes(kind)) return;
+    if (from !== oppN() && !(self && from === meN())) return;
+    const key = `${from}:${self ? 's' : 'h'}:${id}`;
     if (seenHits.has(key)) return;
     seenHits.add(key);
     if (!rn || rn.done || ended) return;
     if (at != null && ctx.serverNow() - at > 15000) return; // uralt (z. B. war ich lange weg)
+    if (self && from === oppN()) { say(`😂 Eigentor! ${oppName()} hat ${KIND[kind].name} selbst abbekommen.`, 2.6); return; }
     const t = Math.max(0, raceTime() ?? 0);
     if (E.hit(rn, kind, t) === 'blocked') {
-      say(`🛡️ Dein Schild hat ${KIND[kind].name} von ${oppName()} abgewehrt!`, 2.6);
-      send('ack', { to: oppN(), id, blocked: true });
+      if (self) say('🛡️ Eigentor – aber dein Schild hat es abgewehrt!', 2.6);
+      else {
+        say(`🛡️ Dein Schild hat ${KIND[kind].name} von ${oppName()} abgewehrt!`, 2.6);
+        send('ack', { to: oppN(), id, blocked: true });
+      }
       return;
     }
-    say(KIND[kind].got(oppName()), 2.4);
+    say(self ? `🙈 Eigentor! ${KIND[kind].self}` : KIND[kind].got(oppName()), 2.6);
     if (kind === 'ink') makeBlots();
+    if (navigator.vibrate) navigator.vibrate(50);
   }
 
   function makeBlots() {
@@ -282,15 +306,36 @@ export function createView(ctx) {
     else if (e.e === 'break') {
       const p = e.p;
       for (let i = 0; i < 4; i++) crumbs.push({ x: E.wrap(p.x + (i - 1.5) * (p.w / 4)), y: p.y, vy: 10 + i * 6, t0: t });
+    } else if (e.e === 'trap') {
+      const p = e.p;
+      for (let i = 0; i < 5; i++) crumbs.push({ x: E.wrap(E.platX(p, t) + (i - 2) * (p.w / 5)), y: p.y, vy: 6 + i * 5, t0: t });
+      say(TRAP_TEXT[e.why] || TRAP_TEXT.crumble, 1.8);
+      if (navigator.vibrate) navigator.vibrate(40);
     } else if (e.e === 'station') say(`🚩 Fahne ${e.k} von ${E.SECTIONS - 1}`, 1.6);
-    else if (e.e === 'fall') say(e.k ? `Runtergefallen – weiter an Fahne ${e.k}` : 'Runtergefallen – zurück zum Start', 2);
-    else if (e.e === 'item') {
+    else if (e.e === 'fall') {
+      say(e.k ? `Runtergefallen – weiter an Fahne ${e.k}` : 'Runtergefallen – zurück zum Start', 2);
+      saveFalls();
+    } else if (e.e === 'item') {
       const it = e.it;
       opened.push({ it, t });
-      if (ctx.practice) { say(KIND[it.k].practice, 2.4); return; }
-      say(KIND[it.k].sent(oppName()), 2.2);
-      if (it.k !== 'shield') send('hit', { from: meN(), id: it.id, k: it.k });
-      sendItem(it, 0);
+      // Eigentor: etwa jede 5. Störaktion trifft einen selbst (Schild und Jetpack nie)
+      const attack = !E.SELF_KINDS.includes(it.k);
+      const own = attack && Math.random() < ownGoalChance();
+      if (ctx.practice) {
+        if (own) onHit(meN(), it.id, it.k, null, true);
+        else say(KIND[it.k].practice, 2.4);
+        return;
+      }
+      if (own) {
+        onHit(meN(), it.id, it.k, null, true);
+        send('hit', { from: meN(), id: it.id, k: it.k, self: true });
+      } else {
+        say(KIND[it.k].sent(oppName()), 2.2);
+        if (attack) send('hit', { from: meN(), id: it.id, k: it.k });
+      }
+      sendItem(it, 0, own);
+    } else if (e.e === 'bottle') {
+      if (!bottleTaken && !ctx.practice) claimBottle(0);
     } else if (e.e === 'finish') {
       myMs = Math.round(t * 1000);
       say(`🏁 Im Ziel! ${secs(myMs)}`, 60);
@@ -300,10 +345,33 @@ export function createView(ctx) {
     }
   }
 
-  function sendItem(it, tries) {
-    ctx.rpc('jump_item', { p_item: it.id, p_kind: it.k }).catch(() => {
-      if (tries < 3 && !ended) setTimeout(() => sendItem(it, tries + 1), 1200);
+  function sendItem(it, tries, own) {
+    ctx.rpc('jump_item', { p_item: it.id, p_kind: it.k, p_self: !!own }).catch(() => {
+      if (tries < 3 && !ended) setTimeout(() => sendItem(it, tries + 1, own), 1200);
     });
+  }
+
+  // Bierflasche berührt: der Server entscheidet, wer zuerst da war (das Pop-up kommt dann aus match.js)
+  async function claimBottle(tries) {
+    if (bottleBusy || ended) return;
+    bottleBusy = true;
+    try {
+      const res = await ctx.rpc('jump_bottle');
+      if (res) ctx.apply(res.match, res.now);
+    } catch (err) {
+      if (tries < 3 && !/unknown_match|not_logged_in/.test(String(err && err.message))) {
+        setTimeout(() => claimBottle(tries + 1), 1000);
+      }
+    } finally {
+      bottleBusy = false;
+    }
+  }
+
+  // Wie oft runtergefallen (für „Ohne Absturz“) – auch über ein Neuladen hinweg
+  const fallsKey = () => `jp:falls:${ctx.match.id}`;
+  function saveFalls() {
+    if (ctx.practice) return;
+    try { sessionStorage.setItem(fallsKey(), String(rn.falls)); } catch { /* egal */ }
   }
 
   // Zielzeit an den Server (bei einem Funkloch immer wieder, bis es klappt)
@@ -312,7 +380,7 @@ export function createView(ctx) {
     finBusy = true;
     finLast = Date.now();
     try {
-      const res = await ctx.rpc('jump_finish', { p_ms: myMs });
+      const res = await ctx.rpc('jump_finish', { p_ms: myMs, p_falls: rn.falls });
       finSent = true;
       if (res) ctx.apply(res.match, res.now);
     } catch (err) {
@@ -331,7 +399,7 @@ export function createView(ctx) {
       if (behind >= E.BOOST_EVERY) {
         behind = 0;
         rn.boost = E.BOOST_JUMPS;
-        say('🚀 Booster! Die nächsten 3 Sprünge gehen höher.', 2.4);
+        say('⚡ Booster! Die nächsten 3 Sprünge gehen höher.', 2.4);
       }
     } else behind = 0;
   }
@@ -398,6 +466,15 @@ export function createView(ctx) {
       const p = plats[i];
       if (p.t === 's') { drawStation(p, sy(p.y), w, k); continue; }
       if (rn.broken.has(p.id)) continue;
+      const back = rn.gone.get(p.id);
+      if (back != null && back > tt) {
+        // weggebrochen (Falle): ganz blass, kurz vor dem Nachwachsen wird sie wieder kräftig
+        const left = back - tt;
+        g.globalAlpha = left < 0.6 ? 0.15 + 0.85 * (1 - left / 0.6) : 0.12;
+        wrapDraw(E.platX(p, tt), p.w / 2 + 3, (x) => drawPlat(p, sx(x), sy(p.y), k, tt));
+        g.globalAlpha = 1;
+        continue;
+      }
       wrapDraw(E.platX(p, tt), p.w / 2 + 3, (x) => drawPlat(p, sx(x), sy(p.y), k, tt));
     }
     // Bruchstücke
@@ -415,6 +492,12 @@ export function createView(ctx) {
       if (rn.got.has(it.id) || !visible(it.y)) continue;
       const Y = sy(it.y + Math.sin(at * 2.2 + it.id) * 1.1);
       wrapDraw(it.x, 9, (x) => drawChest(sx(x), Y, k, at + it.id * 0.7, 0));
+    }
+    // Bierflasche: schwebt und leuchtet, bis einer sie hat
+    const bt = tr.bottle;
+    if (bt && !bottleTaken && !rn.bottle && visible(bt.y)) {
+      const Y = sy(bt.y + Math.sin(at * 2.6) * 1.2), bh = 10 * k, bw = bh / BEER_RATIO;
+      wrapDraw(bt.x, 6, (x) => drawBottle(sx(x), Y, bw, bh, k, at));
     }
     // … und springen auf, wenn man reinspringt: das Symbol fliegt heraus
     for (let i = opened.length - 1; i >= 0; i--) {
@@ -456,6 +539,7 @@ export function createView(ctx) {
           g.stroke();
           g.setLineDash([]);
         }
+        if (active('jet', t)) jetFlame(X, Y, k, now);
         emoji(ctx.me.emoji || '🙂', X, Y, E.FIG * k);
         if (rn.boost > 0) {
           g.font = `${4.5 * k}px ${EMOJI_FONT}`;
@@ -477,8 +561,89 @@ export function createView(ctx) {
       }
       g.globalAlpha = 1;
     }
+    if (active('wind', t)) drawWind(t, now, w, H, k);
+    if (active('dark', t)) drawDark(t, w, H, k, cam);
 
     drawHud(t, now, w, H, k);
+  }
+
+  // Bierflasche mit goldenem Leuchten (ohne Bild – falls es noch lädt – ein Bier-Emoji)
+  function drawBottle(X, Y, bw, bh, k, at) {
+    const R = 9 * k, pulse = 0.75 + 0.25 * Math.sin(at * 3.1);
+    const gr = g.createRadialGradient(X, Y, 0, X, Y, R);
+    gr.addColorStop(0, `rgba(255, 214, 90, ${0.75 * pulse})`);
+    gr.addColorStop(0.6, `rgba(255, 190, 40, ${0.25 * pulse})`);
+    gr.addColorStop(1, 'rgba(255, 190, 40, 0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(X, Y, R, 0, Math.PI * 2); g.fill();
+    const img = beerImage();
+    if (img) g.drawImage(img, X - bw / 2, Y - bh / 2, bw, bh);
+    else {
+      g.font = `${bh}px ${EMOJI_FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('🍺', X, Y);
+    }
+  }
+
+  // Mini-Jetpack: flackernde Flamme unter den Füßen
+  function jetFlame(X, Y, k, now) {
+    const f = 1 + 0.35 * Math.sin(now / 35) + 0.2 * Math.sin(now / 13);
+    g.fillStyle = 'rgba(255, 120, 20, 0.9)';
+    g.beginPath(); g.moveTo(X - 2.6 * k, Y - 0.5 * k); g.quadraticCurveTo(X, Y + 8 * f * k, X + 2.6 * k, Y - 0.5 * k); g.fill();
+    g.fillStyle = 'rgba(255, 220, 90, 0.95)';
+    g.beginPath(); g.moveTo(X - 1.4 * k, Y - 0.5 * k); g.quadraticCurveTo(X, Y + 4.5 * f * k, X + 1.4 * k, Y - 0.5 * k); g.fill();
+  }
+
+  // Windstoß: Windlinien ziehen über das Bild
+  function drawWind(t, now, w, H, k) {
+    const left = rn.until.wind - t;
+    const a = Math.max(0, Math.min(1, left / 0.4, (E.DURATION.wind - left) / 0.3));
+    const dir = rn.windDir, T = now / 1000;
+    g.save();
+    g.globalAlpha = 0.5 * a;
+    g.strokeStyle = INK;
+    g.lineWidth = 0.6 * k;
+    g.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {
+      const sp = 70 + ((i * 37) % 50), len = 10 + ((i * 13) % 14);
+      const yy = ((i * 53) % 150) + 5 + Math.sin(T * 2 + i) * 2;
+      let x = ((T * sp + i * 29) % (E.W + len)) - len;
+      if (dir < 0) x = E.W - x;
+      const X = x * k, Y = H - yy * k;
+      g.beginPath();
+      g.moveTo(X, Y);
+      g.quadraticCurveTo(X - dir * len * 0.5 * k, Y - 1.6 * k, X - dir * len * k, Y);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // Licht aus: alles dunkel bis auf einen großen Lichtkreis um die eigene Figur
+  function drawDark(t, w, H, k, cam) {
+    const left = rn.until.dark - t;
+    const a = Math.max(0, Math.min(1, left / 0.4, (E.DURATION.dark - left) / 0.25));
+    if (!darkCv) darkCv = document.createElement('canvas');
+    if (darkCv.width !== canvas.width || darkCv.height !== canvas.height) {
+      darkCv.width = canvas.width;
+      darkCv.height = canvas.height;
+    }
+    const d = darkCv.getContext('2d');
+    d.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+    d.globalCompositeOperation = 'source-over';
+    d.clearRect(0, 0, w, H);
+    d.fillStyle = `rgba(10, 10, 10, ${0.86 * a})`;
+    d.fillRect(0, 0, w, H);
+    d.globalCompositeOperation = 'destination-out';
+    const X = rn.x * k, Y = H - (rn.y + E.FIG / 2 - cam) * k, R = 62 * k;
+    for (const dx of [0, -w, w]) {
+      const gr = d.createRadialGradient(X + dx, Y, R * 0.6, X + dx, Y, R);
+      gr.addColorStop(0, 'rgba(0, 0, 0, 1)');
+      gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      d.fillStyle = gr;
+      d.beginPath(); d.arc(X + dx, Y, R, 0, Math.PI * 2); d.fill();
+    }
+    g.drawImage(darkCv, 0, 0, w, H);
   }
 
   // Schatztruhe (schwarz wie Tinte, mit goldenem Leuchten). open > 0: springt gerade auf (Sekunden)
@@ -601,7 +766,7 @@ export function createView(ctx) {
         g.beginPath(); g.moveTo(ex, my - 1.4 * k); g.lineTo(ex + s * 1.4 * k, my); g.lineTo(ex, my + 1.4 * k); g.stroke();
       }
     }
-    if (p.spring != null) {
+    if (E.hasSpring(rn, p)) {
       // Sprungfeder als Zickzack (gerade benutzt = ausgefahren)
       const used = springAt.has(p.id) && tt - springAt.get(p.id) < 0.25;
       const hgt = (used ? 6 : 3.4) * k, fx = X + p.spring * k, zw = 1.8 * k;
@@ -670,11 +835,13 @@ export function createView(ctx) {
     // eigene Effekte
     if (t != null) {
       const icons = [];
-      for (const kind of ['freeze', 'ink', 'swap', 'heavy']) {
+      for (const kind of ['freeze', 'ink', 'swap', 'heavy', 'wind', 'dark']) {
         if (active(kind, t)) icons.push(`${KIND[kind].icon}${Math.ceil(rn.until[kind] - t)}`);
       }
+      if (active('jet', t)) icons.push('🚀');
+      if (rn.trapNext) icons.push('💣');
       if (rn.shield) icons.push('🛡️');
-      if (rn.boost > 0) icons.push(`🚀${rn.boost}`);
+      if (rn.boost > 0) icons.push(`⚡${rn.boost}`);
       if (icons.length) {
         g.font = `700 ${4.4 * k}px ${TEXT_FONT}`;
         g.textAlign = 'right';
@@ -739,6 +906,7 @@ export function createView(ctx) {
 
   // Nach dem Neuladen mitten im Rennen: an der letzten erreichten Fahne weiter
   function restore(s) {
+    if (!ctx.practice) { try { rn.falls = Number(sessionStorage.getItem(fallsKey())) || 0; } catch { /* egal */ } }
     const mine = s['f' + meN()];
     if (mine != null) {
       myMs = Number(mine);
@@ -766,7 +934,7 @@ export function createView(ctx) {
     const s = m.state || {};
     if (s.seed != null && seed !== s.seed) {
       seed = s.seed;
-      tr = E.makeTrack(Number(s.seed), Number(s.goal) || 2100);
+      tr = E.makeTrack(Number(s.seed), Number(s.goal) || 2100, { bottle: !!(s.bottle && typeof s.bottle === 'object') });
       rn = E.newRunner();
       if (s.phase === 'race') restore(s);
       if (!chan && m.status === 'active' && !ctx.practice) openChannel(m.id);
@@ -780,8 +948,11 @@ export function createView(ctx) {
       ctx.call('jump_ready').then((res) => { if (!res) setTimeout(() => { readySent = false; }, 1500); });
     }
     for (const x of Array.isArray(s.hits) ? s.hits : []) {
-      if (x && x.to === meN()) onHit(oppN(), x.id, x.k, ts(x.at));
+      if (!x) continue;
+      if (x.self) onHit(x.to, x.id, x.k, ts(x.at), true);          // Eigentor (meins oder das des Gegners)
+      else if (x.to === meN()) onHit(oppN(), x.id, x.k, ts(x.at));
     }
+    if (s.bottle && typeof s.bottle === 'object' && s.bottle.by != null) bottleTaken = true;
     if (s['f' + oppN()] != null) onOppFinish();
     if (m.status !== 'active' && !ended) {
       ended = true;
@@ -807,11 +978,25 @@ export function createView(ctx) {
     if (statusEl.textContent !== text) statusEl.textContent = text;
   }
 
+  let testItems = 0;
   if (AUTO) {
     // Test-Zugang (nur lokal mit Autopilot)
     window.__jump = {
       get rn() { return rn; }, get tr() { return tr; }, get myMs() { return myMs; }, get chanOk() { return chanOk; },
       get ended() { return ended; }, opp, log, raceTime: () => raceTime(), dir: () => inputDir(),
+      get bottleTaken() { return bottleTaken; },
+      // Bierflasche anfassen (wie beim Hinspringen)
+      touchBottle() { if (!tr || !tr.bottle || rn.bottle) return false; rn.bottle = true; onEvent({ e: 'bottle' }, raceTime()); return true; },
+      // Störaktion selbst auslösen: own = Eigentor
+      open(kind, own) {
+        const t = raceTime();
+        const it = { id: 30 + (testItems++ % 20), x: rn.x, y: rn.y, k: kind };
+        if (own) { onHit(meN(), it.id, kind, null, true); send('hit', { from: meN(), id: it.id, k: kind, self: true }); sendItem(it, 0, true); }
+        else { say(KIND[kind].sent(oppName()), 2.2); if (!E.SELF_KINDS.includes(kind)) send('hit', { from: meN(), id: it.id, k: kind }); sendItem(it, 0, false); }
+        if (kind === 'jet') rn.until.jet = t + E.JET.time;
+        if (kind === 'shield') rn.shield = true;
+        return true;
+      },
       set auto(v) { autoOn = !!v; },
       pick(id) {
         const it = tr && tr.items[id];

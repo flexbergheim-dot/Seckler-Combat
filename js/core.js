@@ -26,8 +26,8 @@ export const S = {
   timeOffset: 0,
   lobbyChannel: null,
   challengeChannel: null,
-  // Seasons, Tokens, Shop
-  tokens: null,       // Token-Kontostand (null = noch nicht geladen)
+  // Seasons, Bier (in der Datenbank „Tokens“), Shop
+  tokens: null,       // Bier-Kontostand (null = noch nicht geladen)
   isAdmin: false,
   seasonNum: null,    // laufende Season (null = gerade keine, z. B. zwischen zwei Seasons)
   seasons: [],        // alle Seasons, aufsteigend
@@ -35,6 +35,7 @@ export const S = {
   ownedIds: new Set(),
   owned: [],          // meine Emojis (Zeilen aus shop_items)
   announcement: null, // aktuelle Ankündigung des Admins
+  renames: [],        // Namens-/Emoji-Wechsel der letzten 24 Stunden (Hinweis in der Lobby)
 };
 
 export async function rpc(name, args) {
@@ -44,7 +45,7 @@ export async function rpc(name, args) {
 }
 
 // Kleine Ereignis-Weiche: Teile der App sagen sich gegenseitig Bescheid
-// ('status' = Tokens/Season geändert, 'shop' = Emojis geändert)
+// ('status' = Bier/Season geändert, 'shop' = Emojis geändert)
 const listeners = new Map();
 export function on(evt, fn) {
   if (!listeners.has(evt)) listeners.set(evt, new Set());
@@ -72,8 +73,22 @@ export async function loadPlayers() {
   if (S.me) S.me = S.players.get(S.me.id) || S.me;
 }
 
+// Namens-/Emoji-Wechsel der letzten 24 Stunden (älteste zuerst). true = hat sich etwas geändert
+let renamesSig = '';
+export async function loadRenames() {
+  const since = new Date(Date.now() + S.timeOffset - 24 * 3600 * 1000).toISOString();
+  const { data, error } = await sb.from('renames').select('id,player_id,old_name,old_emoji,created_at')
+    .gte('created_at', since).order('created_at').order('id');
+  if (error) throw error;
+  S.renames = data || [];
+  const sig = S.renames.map((r) => r.id).join();
+  const changed = sig !== renamesSig;
+  renamesSig = sig;
+  return changed;
+}
+
 // ---------------------------------------------------------------------
-// Tokens, Admin, Seasons
+// Bier, Admin, Seasons
 // ---------------------------------------------------------------------
 export async function loadStatus() {
   const st = await rpc('app_status', { p_token: S.token });

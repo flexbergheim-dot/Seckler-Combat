@@ -1,5 +1,5 @@
 // Kleine Helfer für die Oberfläche
-import { LOGO_SVG } from './brand.js';
+import { LOGO_SVG, beerIcon } from './brand.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -25,9 +25,11 @@ export function add(el, ...kids) {
 }
 
 let toastTimer;
+// msg: Text oder Teile mit Bildern, z. B. ['+1 Bier ', beerIcon()]
 export function toast(msg, ms = 2800) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
+  if (typeof msg === 'string') t.textContent = msg;
+  else t.replaceChildren(...[msg].flat().filter((x) => x != null && x !== false));
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -122,6 +124,12 @@ export function leftText(ms) {
 }
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+// Bier-Betrag mit Flaschen-Bild dahinter, z. B. „3 [Flasche]“ oder „+2 [Flasche]“ (sign: Plus-Zeichen zeigen)
+export function beerAmount(n, { sign = false, cls = 'beer-amt' } = {}) {
+  return h('span', { class: cls }, `${sign && n > 0 ? '+' : ''}${n}\u00a0`, beerIcon());
+}
+export { beerIcon };
+
 // Sansibar-Säbel (Grafik in brand.js)
 export { LOGO_SVG };
 
@@ -166,14 +174,15 @@ const ERRORS = {
   season_running: 'Es läuft noch eine Season. Eine neue geht erst nach ihrem Ende.',
   no_season: 'Gerade läuft keine Season.',
   emoji_exists: 'Dieses Emoji gibt es schon im Shop.',
-  bad_items: 'Bitte jedes Season-Emoji mit Preis (1 bis 99 Tokens) angeben.',
-  bad_price: 'Der Preis muss zwischen 1 und 99 Tokens liegen.',
+  bad_items: 'Bitte jedes Season-Emoji mit Preis (1 bis 99 Bier) angeben.',
+  bad_price: 'Der Preis muss zwischen 1 und 99 Bier liegen.',
   unknown_item: 'Dieses Emoji gibt es nicht mehr.',
   not_for_sale: 'Dieses Emoji kann man nicht kaufen.',
   sold_out: 'Ausverkauft – das gab es nur in einer früheren Season.',
   not_yet: 'Das gibt es erst ab Season 1.',
   already_owned: 'Das Emoji hast du schon.',
-  not_enough_tokens: 'Dafür hast du nicht genug Tokens.',
+  not_enough_tokens: 'Dafür hast du nicht genug Bier.',
+  season_closed: 'Diese Season ist schon abgeschlossen – ihre Emojis lassen sich nicht mehr ändern.',
   not_owned: 'Dieses Emoji gehört dir nicht.',
   no_reactions_left: 'Keine Emojis mehr übrig für dieses Spiel.',
   text_length: 'Die Ankündigung darf höchstens 300 Zeichen lang sein.',

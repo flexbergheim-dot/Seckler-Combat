@@ -1,7 +1,7 @@
 // Emojis im Spiel: erscheinen groß in der Mitte – bei beiden Spielern.
-// Je teurer das Emoji, desto größer (Stufe 1–4), ab 5 Tokens zusätzlich mit Emoji-Regen.
+// Je teurer das Emoji, desto größer (Stufe 1–4), ab 5 Bier zusätzlich mit Emoji-Regen.
 // Im Hüpf-Rennen etwas kleiner und kürzer (compact), damit man weiter sieht, wohin man springt.
-import { h, nameTag } from './ui.js';
+import { h, nameTag, beerIcon } from './ui.js';
 import { tierOf } from './core.js';
 
 const SIZE = { 1: 84, 2: 116, 3: 150, 4: 188 };   // Größe in Pixeln je Stufe
@@ -37,6 +37,23 @@ export function showReaction({ emoji, tier = 1, from = null, compact = false }) 
   if (navigator.vibrate && t >= 3 && !compact) navigator.vibrate(60);
 }
 
+// Bierflasche im Spiel geschnappt: groß in der Mitte, bei beiden Spielern.
+// who: wer sie hat, mine: ich habe sie (dann „Du hast …“ und Vibration), verb: 'eingesammelt' | 'getroffen'
+export function showBottle({ who = null, mine = false, verb = 'eingesammelt', compact = false }) {
+  const L = getLayer();
+  L.querySelectorAll('.rx-pop').forEach((el) => el.remove());
+  const dur = compact ? 1900 : 2800;
+  const text = mine
+    ? h('div', { class: 'rx-from rx-bottle-text' }, `Du hast die Bierflasche ${verb}! `, h('b', {}, '+1 Bier'))
+    : h('div', { class: 'rx-from rx-bottle-text' }, who ? nameTag(who) : 'Dein Gegner', ` hat die Bierflasche ${verb}!`);
+  const pop = h('div', { class: 'rx-pop rx-bottle' + (compact ? ' compact' : '') }, beerIcon('beer rx-beer', 'Bierflasche'), text);
+  pop.style.setProperty('--size', (compact ? 96 : 160) + 'px');
+  pop.style.setProperty('--dur', dur + 'ms');
+  L.append(pop);
+  setTimeout(() => pop.remove(), dur + 80);
+  if (mine && navigator.vibrate) navigator.vibrate([70, 60, 110]);
+}
+
 // Nur der Regen, ohne großes Emoji (nur auf dem eigenen Handy)
 export function emojiRain(emoji, tier = 4) {
   rain(getLayer(), emoji, Math.max(3, Math.min(4, Number(tier) || 4)), false);
@@ -68,7 +85,7 @@ export function emojiRow(items, { onPick, selectable = false, selected = null, d
         type: 'button',
         class: `emo-btn t${tierOf(it)}` + (sel === it.id ? ' sel' : ''),
         disabled,
-        title: `${it.price} Tokens`,
+        title: `${it.price} Bier`,
         onclick: () => {
           if (selectable) { sel = sel === it.id ? null : it.id; draw(); }
           onPick && onPick(selectable ? (sel == null ? null : it) : it);

@@ -5,7 +5,7 @@ import { h, modal, toast, nameTag, errorText, lastDay } from './ui.js';
 import {
   S, sb, rpc, loadSeasons, loadShop, loadPlayers, loadAnnouncement, livePlayers, seasonByNum, tierOf,
 } from './core.js';
-import { renderMain, isSingleEmoji, refreshStatus } from './app.js';
+import { renderMain, isSingleEmoji, refreshStatus, markAnnouncementSeen } from './app.js';
 
 const SEASON_EMOJIS = 3; // so viele Season-Emojis gibt es beim Start
 
@@ -155,14 +155,14 @@ function seasonStart() {
     if (!end.value) return (err.textContent = 'Bitte den letzten Tag der Season wählen.');
     if (end.value < berlinDay(1)) return (err.textContent = 'Der letzte Tag muss in der Zukunft liegen.');
     if (items.some((i) => !isSingleEmoji(i.emoji))) return (err.textContent = `Bitte ${SEASON_EMOJIS} Season-Emojis eingeben (je genau eins).`);
-    if (items.some((i) => !(i.price >= 1 && i.price <= 99 && Number.isInteger(i.price)))) return (err.textContent = 'Jedes Season-Emoji braucht einen Preis von 1 bis 99 Tokens.');
+    if (items.some((i) => !(i.price >= 1 && i.price <= 99 && Number.isInteger(i.price)))) return (err.textContent = 'Jedes Season-Emoji braucht einen Preis von 1 bis 99 Bier.');
     if (!isSingleEmoji(prize.value)) return (err.textContent = 'Bitte ein Sieger-Emoji eingeben.');
     if (new Set(all).size !== all.length) return (err.textContent = 'Jedes Emoji darf nur einmal vorkommen.');
     const lines = [
       `Season ${next} „${n}“ läuft bis ${end.value.split('-').reverse().join('.')} (Mitternacht). Das Enddatum lässt sich danach nicht mehr ändern.`,
-      `Season-Emojis: ${items.map((i) => `${i.emoji} ${i.price} 🪙`).join(' · ')} – Sieger-Emoji: ${prize.value.trim()}`,
+      `Season-Emojis: ${items.map((i) => `${i.emoji} ${i.price} Bier`).join(' · ')} – Sieger-Emoji: ${prize.value.trim()}`,
     ];
-    if (next === 1) lines.push('Achtung: Die Beta endet. Alle fangen bei 0 an – Season-Tabelle, ewige Tabelle und Tokens (jeder bekommt 3 🪙 Startgeschenk). Gekaufte Emojis bleiben.');
+    if (next === 1) lines.push('Achtung: Die Beta endet. Alle fangen bei 0 an – Season-Tabelle, ewige Tabelle und Bier (jeder bekommt 3 Bier Startgeschenk). Gekaufte Emojis bleiben.');
     confirmWithPin({
       title: `Season ${next} starten?`, lines, ok: 'Season starten',
       action: async (pin) => {
@@ -182,17 +182,17 @@ function seasonStart() {
     h('div', { class: 'form' },
       running && running.num === 0
         ? h('p', { class: 'small' }, 'Gerade läuft die Beta (Season 0).')
-        : h('p', { class: 'small' }, 'Gerade läuft keine Season. Spiele zählen nur für die ewige Tabelle und Tokens.'),
+        : h('p', { class: 'small' }, 'Gerade läuft keine Season. Spiele zählen nur für die ewige Tabelle und fürs Bier.'),
       h('label', {}, 'Name'), name,
       h('label', {}, 'Motto'), motto,
       h('label', {}, 'Farbe'), colorPicker(null, (c) => { color = c; }),
       h('label', {}, 'Letzter Tag'), end,
       h('p', { class: 'hint' }, 'Die Season endet um Mitternacht nach diesem Tag. Dann gibt es die Siegerehrung.'),
       h('label', {}, `Season-Emojis (nur in dieser Season zu kaufen)`),
-      rows.map((r) => h('div', { class: 'item-row' }, r.emoji, r.price, h('span', { class: 'muted small' }, '🪙'))),
+      rows.map((r) => h('div', { class: 'item-row' }, r.emoji, r.price, h('span', { class: 'muted small' }, 'Bier'))),
       h('label', {}, 'Sieger-Emoji (bekommt nur Platz 1)'), prize,
       next === 1 ? h('div', { class: 'notice' },
-        h('p', {}, 'Mit Season 1 endet die Beta: Alle fangen bei 0 an – auch in der ewigen Tabelle und bei den Tokens (3 🪙 Startgeschenk). Gekaufte Emojis bleiben. Der Beta-Endstand kommt ins Archiv.')) : null,
+        h('p', {}, 'Mit Season 1 endet die Beta: Alle fangen bei 0 an – auch in der ewigen Tabelle und beim Bier (3 Bier Startgeschenk). Gekaufte Emojis bleiben. Der Beta-Endstand kommt ins Archiv.')) : null,
       err, btn));
 }
 
@@ -207,7 +207,8 @@ function announceSection() {
   const send = async (value) => {
     err.textContent = '';
     try {
-      await rpc('admin_announce', { p_token: S.token, p_text: value });
+      const r = await rpc('admin_announce', { p_token: S.token, p_text: value });
+      if (r && r.id) markAnnouncementSeen(r.id);   // die eigene Ankündigung nicht noch mal aufspringen lassen
       await loadAnnouncement();
       toast(value ? 'Ankündigung ist online 📣' : 'Ankündigung gelöscht');
       rerender();
@@ -215,6 +216,7 @@ function announceSection() {
   };
   return section('📣 Ankündigung',
     h('p', { class: 'small' }, a ? 'Steht gerade in der Lobby. Jeder kann sie für sich mit ✕ schließen; eine neue erscheint wieder bei allen.' : 'Gerade gibt es keine Ankündigung.'),
+    h('p', { class: 'hint' }, 'Eine neue Ankündigung springt bei allen einmal groß auf (wer gerade spielt: nach dem Spiel) und steht danach oben in der Lobby.'),
     text, err,
     h('div', { class: 'btn-row' },
       a ? h('button', { class: 'btn ghost', onclick: () => send('') }, 'Löschen') : null,
@@ -222,59 +224,144 @@ function announceSection() {
 }
 
 // ---------------------------------------------------------------------
-// Shop verwalten
+// Shop verwalten: jedes Emoji lässt sich ändern, solange seine Season nicht abgeschlossen ist
 // ---------------------------------------------------------------------
+// offen = „für immer“ oder aus einer Season, die noch läuft
+const openItem = (it) => it.kind === 'shop' || !!(seasonByNum(it.season) && !seasonByNum(it.season).closed_at);
+const seasonText = (n) => (n === 0 ? 'nur in der Beta' : `nur in Season ${n}`);
+
 function shopSection(owners) {
   const cur = S.seasonNum;
+  const byPrice = (a, b) => a.price - b.price || a.sort - b.sort || a.id - b.id;
   const groups = [
-    ['Für immer im Shop', S.items.filter((i) => i.kind === 'shop'), true],
-    [cur === 0 ? 'Beta-Emojis (Season 0, läuft)' : `Season ${cur} (läuft)`, S.items.filter((i) => i.kind === 'season' && cur != null && i.season === cur), true],
-    ['Frühere Seasons (ausverkauft)', S.items.filter((i) => i.kind === 'season' && i.season !== cur), false],
-    ['Sieger-Emojis', S.items.filter((i) => i.kind === 'prize'), false],
+    ['Für immer im Shop', S.items.filter((i) => i.kind === 'shop').sort(byPrice)],
+    [cur === 0 ? 'Beta-Emojis (Season 0, läuft)' : `Season ${cur} (läuft)`,
+      S.items.filter((i) => i.kind === 'season' && cur != null && i.season === cur && openItem(i)).sort(byPrice)],
+    ['Sieger-Emoji dieser Season', S.items.filter((i) => i.kind === 'prize' && openItem(i))],
+    ['Abgeschlossene Seasons (lassen sich nicht mehr ändern)',
+      S.items.filter((i) => i.kind !== 'shop' && !openItem(i)).sort((a, b) => b.season - a.season || (a.kind === 'prize') - (b.kind === 'prize') || byPrice(a, b))],
   ];
   const wrap = section('🛒 Shop verwalten',
-    h('p', { class: 'hint' }, 'Rausnehmen: keiner kann es mehr kaufen – wer es hat, behält es. Preise gelten ab sofort.'));
-  for (const [title, items, editable] of groups) {
+    h('p', { class: 'hint' }, 'Mit „Ändern“ stellst du Zeichen, Preis, Season und „Im Shop“ ein. Rausnehmen: keiner kann es mehr kaufen – wer es hat, behält es.'));
+  for (const [title, items] of groups) {
     if (!items.length) continue;
     wrap.append(h('p', { class: 'admin-sub' }, title),
-      h('ul', { class: 'list' }, items.map((it) => itemRow(it, editable, owners.get(it.id) || 0))));
+      h('ul', { class: 'list' }, items.map((it) => itemRow(it, owners.get(it.id) || 0))));
   }
   wrap.append(addItemForm());
   return wrap;
 }
 
-function itemRow(it, editable, count) {
-  const sold = h('span', { class: 'muted small' }, `${count}× verkauft`);
-  if (!editable || it.kind === 'prize') {
-    const s = it.kind === 'prize' ? seasonByNum(it.season) : null;
+function itemRow(it, count) {
+  const open = openItem(it);
+  const sold = it.kind === 'prize' ? null : `${count}× verkauft`;
+  let info;
+  if (it.kind === 'prize') {
+    const s = seasonByNum(it.season);
     const champ = s && s.champion ? S.players.get(s.champion) : null;
-    return h('li', { class: 'row' }, h('span', { class: 'admin-emoji' }, it.emoji),
-      h('span', { class: 'small' }, it.kind === 'prize' ? `Sieger Season ${it.season}` : `${it.price} 🪙 · nur Season ${it.season}`),
-      champ ? nameTag(champ) : null, h('span', { class: 'spacer' }), it.kind === 'prize' ? null : sold);
+    info = [h('span', {}, `Sieger-Emoji Season ${it.season}`), champ ? h('span', {}, ' · ', nameTag(champ)) : null];
+  } else {
+    const where = it.kind === 'shop' ? 'für immer' : seasonText(it.season);
+    info = [
+      h('span', {}, `${it.price} Bier · ${where}`),
+      h('span', { class: 'muted' }, [sold, it.carry && open ? 'geht mit in die nächste Season' : null, it.active ? null : 'nicht im Shop']
+        .filter(Boolean).join(' · ')),
+    ];
   }
-  const price = h('input', { class: 'input price-input', type: 'number', min: 1, max: 99, inputmode: 'numeric', value: it.price });
-  const save = h('button', { class: 'btn small', disabled: true }, 'OK');
-  price.addEventListener('input', () => { save.disabled = Number(price.value) === it.price; });
-  const update = async (args, msg) => {
-    try {
-      await rpc('admin_update_item', { p_token: S.token, p_item: it.id, p_price: null, p_active: null, ...args });
-      await loadShop();
-      toast(msg);
-      rerender();
-    } catch (e) { toast(errorText(e)); }
-  };
-  save.addEventListener('click', () => {
-    const p = Number(price.value);
-    if (!(p >= 1 && p <= 99 && Number.isInteger(p))) { toast('Der Preis muss zwischen 1 und 99 liegen.'); return; }
-    update({ p_price: p }, `${it.emoji} kostet jetzt ${p} 🪙`);
-  });
-  return h('li', { class: 'row admin-item' + (it.active ? '' : ' inactive') },
+  return h('li', { class: 'row admin-item' + (it.active || it.kind === 'prize' ? '' : ' inactive') },
     h('span', { class: `admin-emoji t${tierOf(it)}` }, it.emoji),
-    it.active ? h('span', { class: 'price-edit' }, price, save) : h('span', { class: 'muted small' }, 'nicht im Shop'),
-    h('span', { class: 'spacer' }), sold,
-    it.active
-      ? h('button', { class: 'btn ghost small', onclick: () => update({ p_active: false }, `${it.emoji} ist raus aus dem Shop`) }, 'Raus')
-      : h('button', { class: 'btn ghost small', onclick: () => update({ p_active: true }, `${it.emoji} ist wieder im Shop`) }, 'Wieder rein'));
+    h('span', { class: 'admin-info small' }, info),
+    h('span', { class: 'spacer' }),
+    open
+      ? h('button', { class: 'btn ghost small', onclick: () => (it.kind === 'prize' ? editPrize(it) : editItem(it, count)) }, 'Ändern')
+      : h('span', { class: 'admin-lock', title: 'abgeschlossen', 'aria-label': 'abgeschlossen' }, '🔒'));
+}
+
+// Ein Emoji ändern: Zeichen, Preis, wo es es gibt, mitnehmen, im Shop ja/nein
+function editItem(it, count) {
+  const cur = S.seasonNum;
+  const emoji = h('input', { class: 'input emoji-input small-emoji', maxlength: 16, value: it.emoji, autocomplete: 'off' });
+  const price = h('input', { class: 'input price-input', type: 'number', min: 1, max: 99, inputmode: 'numeric', value: it.price });
+  // „für immer“ oder nur in der laufenden Season (eine abgeschlossene Season gibt es hier nicht)
+  const seasonNum = it.kind === 'season' ? it.season : cur;
+  const kind = h('select', { class: 'input kind-select' },
+    h('option', { value: 'shop' }, 'Für immer'),
+    seasonNum != null ? h('option', { value: 'season' }, seasonNum === 0 ? 'Nur in der Beta' : `Nur in Season ${seasonNum}`) : null);
+  kind.value = it.kind;
+  const carry = h('input', { type: 'checkbox' });
+  carry.checked = !!it.carry;
+  const active = h('input', { type: 'checkbox' });
+  active.checked = !!it.active;
+  const carryRow = h('div', {},
+    h('label', { class: 'check-row' }, carry, ' In die nächste Season mitnehmen'),
+    h('p', { class: 'hint' }, 'Dann wird es beim Start der nächsten Season nicht ausverkauft, sondern ist dort weiter als Season-Emoji zu kaufen.'));
+  const ownHint = h('p', { class: 'hint warn' });
+  const err = h('p', { class: 'error' });
+  const btn = h('button', { class: 'btn' }, 'Speichern');
+  const sync = () => {
+    carryRow.hidden = kind.value !== 'season';
+    const changed = emoji.value.trim() !== it.emoji;
+    ownHint.hidden = !(changed && count > 0);
+    ownHint.textContent = `Schon ${count}× gekauft: Wer es hat, behält ${it.emoji}. Im Shop gibt es ab dann das neue Zeichen.`;
+  };
+  emoji.addEventListener('input', sync);
+  kind.addEventListener('change', sync);
+  sync();
+
+  const close = modal(h('div', { class: 'form' },
+    h('h3', { class: 'center' }, 'Emoji ändern'),
+    h('p', { class: 'center admin-big-emoji' }, it.emoji),
+    h('label', {}, 'Zeichen'), emoji,
+    h('label', {}, 'Preis'), h('div', { class: 'item-row' }, price, h('span', { class: 'muted small' }, 'Bier (1 bis 99)')),
+    h('label', {}, 'Zu kaufen'), kind,
+    carryRow,
+    h('label', { class: 'check-row' }, active, ' Im Shop (zu kaufen)'),
+    h('p', { class: 'hint' }, 'Ohne Haken kann es keiner mehr kaufen – wer es hat, behält es.'),
+    ownHint, err,
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Abbrechen'), btn)));
+
+  btn.addEventListener('click', async () => {
+    err.textContent = '';
+    const e = emoji.value.trim(), p = Number(price.value);
+    if (!isSingleEmoji(e)) return (err.textContent = 'Bitte genau ein Emoji eingeben.');
+    if (!(p >= 1 && p <= 99 && Number.isInteger(p))) return (err.textContent = 'Der Preis muss zwischen 1 und 99 Bier liegen.');
+    btn.disabled = true;
+    try {
+      const r = await rpc('admin_edit_item', {
+        p_token: S.token, p_item: it.id, p_emoji: e, p_price: p, p_kind: kind.value,
+        p_carry: kind.value === 'season' && carry.checked, p_active: active.checked,
+      });
+      await loadShop();
+      close();
+      toast(r && r.replaced ? `Gespeichert ✓ Im Shop steht jetzt ${e} – wer ${it.emoji} hat, behält es.` : 'Gespeichert ✓', 3500);
+      rerender();
+    } catch (x) { err.textContent = errorText(x); btn.disabled = false; }
+  });
+}
+
+// Sieger-Emoji der laufenden Season: nur das Zeichen
+function editPrize(it) {
+  const emoji = h('input', { class: 'input emoji-input small-emoji', maxlength: 16, value: it.emoji, autocomplete: 'off' });
+  const err = h('p', { class: 'error' });
+  const btn = h('button', { class: 'btn' }, 'Speichern');
+  const close = modal(h('div', { class: 'form' },
+    h('h3', { class: 'center' }, 'Sieger-Emoji ändern'),
+    h('p', { class: 'center admin-big-emoji' }, it.emoji),
+    h('label', {}, `Zeichen (bekommt nur Platz 1 von Season ${it.season})`), emoji, err,
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Abbrechen'), btn)));
+  btn.addEventListener('click', async () => {
+    err.textContent = '';
+    const e = emoji.value.trim();
+    if (!isSingleEmoji(e)) return (err.textContent = 'Bitte genau ein Emoji eingeben.');
+    btn.disabled = true;
+    try {
+      await rpc('admin_edit_item', { p_token: S.token, p_item: it.id, p_emoji: e, p_price: null, p_kind: null, p_carry: null, p_active: null });
+      await Promise.all([loadShop(), loadSeasons()]);
+      close();
+      toast('Gespeichert ✓');
+      rerender();
+    } catch (x) { err.textContent = errorText(x); btn.disabled = false; }
+  });
 }
 
 function addItemForm() {
@@ -347,7 +434,7 @@ function deletePlayer(p) {
     title: `${p.emoji} ${p.name} löschen?`,
     lines: [
       'Das lässt sich nicht rückgängig machen.',
-      'Gespielte Spiele bleiben – dort steht dann „Ehemaliger Spieler“. Name, Emoji und Farbe werden wieder frei. Gekaufte Emojis und Tokens sind weg.',
+      'Gespielte Spiele bleiben – dort steht dann „Ehemaliger Spieler“. Name, Emoji und Farbe werden wieder frei. Gekaufte Emojis und Bier sind weg.',
     ],
     ok: 'Endgültig löschen',
     action: async (pin) => {

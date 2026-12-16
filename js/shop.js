@@ -1,18 +1,11 @@
-// Shop: Tokens ausgeben für Emojis, die man im Spiel schicken kann
-import { h, modal, toast, nameTag, errorText, lastDay, fmtDate } from './ui.js';
+// Shop: Bier ausgeben für Emojis, die man im Spiel schicken kann
+import { h, modal, toast, errorText, lastDay, fmtDate, beerAmount, beerIcon } from './ui.js';
 import { S, sb, rpc, loadShop, setTokens, seasonByNum, isBeta, tierOf } from './core.js';
 import { showReaction } from './emojis.js';
 import { renderMain } from './app.js';
+import { EARN, EARN_GAME, EARN_NOTES } from './rules-data.js';
 
-// So bekommt man Tokens (muss zur Datenbank passen: private.sync_tokens, close_season, register)
-export const EARN = [
-  ['🎁', 'Startgeschenk', '3 🪙'],
-  ['🏆', 'Alle 5 Siege in Wertungsspielen', '+1 🪙'],
-  ['🔥', '3 Siege am Stück (6 am Stück noch mal usw.)', '+1 🪙'],
-  ['🫂', 'Trostpreis: alle 10 Niederlagen', '+1 🪙'],
-  ['🥇', 'Season-Ende: Platz 1 · 2 · 3', '+5 · +3 · +1 🪙'],
-];
-
+// Texte im Bier-Verlauf (kind aus token_ledger)
 const LEDGER = {
   starter: 'Startgeschenk',
   wins: 'Siege-Bonus (alle 5 Siege)',
@@ -22,7 +15,30 @@ const LEDGER = {
   buy: 'Emoji gekauft',
   reset: 'Neustart mit Season 1',
   egg: 'Easter Egg gefunden 🥚',
+  bottle: 'Bierflasche im Spiel',
+  quiz7: '🧠 Quiz: 7 von 7',
+  record: '🏅 Rekord gebrochen',
+  clean: '🚢 Weiße Weste',
+  blitz: '🔴 Blitzsieg',
+  nofall: '🦘 Ohne Absturz',
+  king: '👑 Königsmörder',
 };
+
+// Im Shop nach Preis sortiert (günstig oben), bei gleichem Preis das ältere zuerst
+const byPrice = (a, b) => a.price - b.price || a.sort - b.sort || a.id - b.id;
+
+// „So verdienst du Bier“ (Shop und Spielregeln)
+export function earnBox() {
+  const row = ([icon, text, val]) => h('li', { class: 'row' },
+    h('span', { class: 'earn-icon' }, icon === 'beer' ? beerIcon('beer earn-beer', 'Bierflasche') : icon),
+    h('span', {}, text), h('span', { class: 'spacer' }),
+    h('b', { class: 'earn-val' }, `${val}\u00a0`, beerIcon()));
+  return h('div', { class: 'earn' },
+    h('ul', { class: 'list earn-list' }, EARN.map(row)),
+    h('p', { class: 'earn-sub' }, 'Im Spiel'),
+    h('ul', { class: 'list earn-list' }, EARN_GAME.map(row)),
+    EARN_NOTES.map((t) => h('p', { class: 'hint' }, t)));
+}
 
 export async function renderShop(el) {
   el.append(h('h2', {}, 'Shop'));
@@ -39,17 +55,19 @@ export async function renderShop(el) {
   const cur = S.seasonNum;           // laufende Season (0 = Beta, null = gerade keine)
   const beta = isBeta();
   const owned = (it) => S.ownedIds.has(it.id);
-  const seasonItems = S.items.filter((i) => i.kind === 'season' && i.active && i.season === cur && cur != null);
-  const shopItems = S.items.filter((i) => i.kind === 'shop' && i.active);
+  const seasonItems = S.items.filter((i) => i.kind === 'season' && i.active && i.season === cur && cur != null).sort(byPrice);
+  const shopItems = S.items.filter((i) => i.kind === 'shop' && i.active).sort(byPrice);
   const prize = cur != null && cur >= 1 ? S.items.find((i) => i.id === (seasonByNum(cur) || {}).prize_item) : null;
+  // ausverkauft: frühere Season-Emojis nach Preis, die Sieger-Emojis (unbezahlbar) am Ende
   const gone = S.items.filter((i) => (i.kind === 'season' && i.season !== cur) || (i.kind === 'prize' && i !== prize))
     .filter((i) => i.active || i.kind === 'prize')
-    .sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || a.sort - b.sort || a.id - b.id);
+    .sort((a, b) => (a.kind === 'prize') - (b.kind === 'prize')
+      || (a.kind === 'prize' ? (a.season ?? 0) - (b.season ?? 0) || a.id - b.id : byPrice(a, b)));
 
   // Kontostand
   box.append(h('div', { class: 'wallet' },
-    h('span', { class: 'wallet-coin' }, '🪙'),
-    h('div', { class: 'wallet-text' }, h('b', { class: 'token-num wallet-num' }, S.tokens ?? '–'), h('span', {}, ' Tokens')),
+    beerIcon('beer wallet-beer'),
+    h('div', { class: 'wallet-text' }, h('b', { class: 'token-num wallet-num' }, S.tokens ?? '–'), h('span', {}, ' Bier')),
     h('button', { class: 'btn ghost small', onclick: () => showLedger() }, 'Verlauf')));
 
   // Season-Emojis (in der Beta: Beta-Emojis)
@@ -83,12 +101,10 @@ export async function renderShop(el) {
   }
 
   // Wie funktioniert's
-  box.append(h('h3', {}, 'So bekommst du Tokens'),
-    h('ul', { class: 'list earn-list' }, EARN.map(([icon, text, val]) =>
-      h('li', { class: 'row' }, h('span', { class: 'earn-icon' }, icon), h('span', {}, text), h('span', { class: 'spacer' }), h('b', {}, val)))),
-    h('p', { class: 'hint' }, 'Freundschaftsspiele zählen nicht. Gekaufte Emojis gehören dir für immer – auch in den nächsten Seasons.'),
+  box.append(h('h3', {}, 'So verdienst du Bier'), earnBox(),
+    h('p', { class: 'hint' }, 'Gekaufte Emojis gehören dir für immer – auch in den nächsten Seasons.'),
     h('h3', {}, 'Emojis im Spiel'),
-    h('p', { class: 'hint' }, 'Im Spiel unten auf 😀 tippen: dein Emoji erscheint groß bei euch beiden. Pro Spiel 3 Stück, dazu 1 mit der Einladung und 1 nach dem Spiel. Je teurer, desto größer – ab 5 🪙 mit Emoji-Regen.'));
+    h('p', { class: 'hint' }, 'Im Spiel unten auf 😀 tippen: dein Emoji erscheint groß bei euch beiden. Pro Spiel 3 Stück, dazu 1 mit der Einladung und 1 nach dem Spiel. Je teurer, desto größer – ab 5 Bier mit Emoji-Regen.'));
 }
 
 function grid(cards) {
@@ -108,7 +124,7 @@ function card(it, state) {
     onclick: () => (state === 'buy' ? buy(it) : showReaction({ emoji: it.emoji, tier: tierOf(it) })),
   },
   h('span', { class: 'shop-emoji' }, it.emoji),
-  it.kind === 'prize' ? h('span', { class: 'shop-price' }, '🏆') : h('span', { class: 'shop-price' }, `${it.price} 🪙`),
+  it.kind === 'prize' ? h('span', { class: 'shop-price' }, '🏆') : beerAmount(it.price, { cls: 'shop-price' }),
   sub ? h('span', { class: 'shop-sub' }, sub) : h('span', { class: 'shop-sub buy-label' }, 'Kaufen'));
   return c;
 }
@@ -125,8 +141,8 @@ function buy(it) {
   const err = h('p', { class: 'error' });
   const close = modal(h('div', { class: 'center buy' },
     h('p', { class: 'buy-emoji' }, it.emoji),
-    h('h3', {}, `Für ${it.price} 🪙 kaufen?`),
-    h('p', { class: 'muted small' }, `Du hast ${S.tokens ?? 0} 🪙.` + (enough ? '' : ' Das reicht leider noch nicht.')),
+    h('h3', {}, `Für ${it.price} Bier kaufen?`),
+    h('p', { class: 'muted small' }, `Du hast ${S.tokens ?? 0} Bier.` + (enough ? '' : ' Das reicht leider noch nicht.')),
     h('button', { class: 'link', onclick: () => showReaction({ emoji: it.emoji, tier: tierOf(it), from: S.me }) }, 'So sieht es im Spiel aus'),
     err,
     h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Abbrechen'), btn)));
@@ -150,7 +166,7 @@ function buy(it) {
 async function showLedger() {
   const list = h('div', {}, h('p', { class: 'muted' }, 'Lade…'));
   const close = modal(h('div', {},
-    h('h3', { class: 'center' }, '🪙 Token-Verlauf'),
+    h('h3', { class: 'center ledger-title' }, beerIcon(), ' Bier-Verlauf'),
     list,
     h('button', { class: 'btn', onclick: () => close() }, 'Schließen')));
   const { data, error } = await sb.from('token_ledger').select('*').eq('player_id', S.me.id)
