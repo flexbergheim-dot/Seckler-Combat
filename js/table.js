@@ -1,6 +1,6 @@
 // Tabelle: Season · Ewig · Archiv – dazu Season-Banner, Siegerehrung, Rückblick und Season-Start
 import { GAMES } from './config.js';
-import { h, add, modal, nameTag, errorText, ts, segmented, fmtDate, lastDay, leftText, hasCrown, plural, beerIcon } from './ui.js';
+import { h, add, modal, nameTag, errorText, ts, segmented, fmtDate, lastDay, leftText, hasCrown, plural, beerIcon, raceSecs } from './ui.js';
 import { S, sb, seasonByNum, focusSeason, isBeta, loadShop, tierOf } from './core.js';
 import { placeOf } from './profile.js';
 
@@ -196,7 +196,7 @@ export function showRecap(s, onClose) {
   const r = s.recap || {};
   const who = (x) => (x && x.p ? nameTag(S.players.get(x.p) || null) : null);
   const g = (id) => GAMES.find((x) => x.id === id);
-  const secs = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+  const secs = raceSecs;
   const lines = [
     ['🎮', 'Gespielt', `${r.games || 0} ${r.games === 1 ? 'Spiel' : 'Spiele'}`],
     r.most ? ['🏃', 'Dauerbrenner', [who(r.most), ` – ${plural(r.most.n, 'Spiel', 'Spiele')}`]] : null,

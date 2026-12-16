@@ -8,17 +8,20 @@ import { openPage, challengeDialog } from './app.js';
 import { startPractice } from './practice.js';
 import { earnBox } from './shop.js';
 
-// King = die meisten Punkte in diesem Spiel (bei Gleichstand: mehr Siege, dann weniger Spiele)
+// King = wer den Hauptrekord des Spiels hält (der erste Eintrag in RULES[game].records):
+// Hüpf-Rennen Bestzeit, 4 gewinnt wenigste Steine, Schiffe versenken wenigste Schüsse (bei einem Sieg),
+// Quiz meiste richtige Antworten (bei 7 von 7: wer es öfter hat). Punkte zählen dafür nicht.
+const mainKind = (game) => Object.keys((RULES[game] && RULES[game].records) || {})[0] || null;
+// Rekordwert als Text, z. B. „61,3 s“, „7 Steine“, „7 von 7 · 2×“
+function recordValue(def, r) {
+  return def[2](Number(r.value), Number(r.times) || 0);
+}
 async function loadKings() {
-  const { data, error } = await sb.from('game_board').select('*');
+  const { data, error } = await sb.from('game_records').select('*').in('kind', ['fast', 'best']);
   if (error) throw error;
-  const best = new Map();
-  for (const r of data || []) {
-    if (!r.points) continue;
-    const b = best.get(r.game);
-    if (!b || r.points > b.points || (r.points === b.points && (r.wins > b.wins || (r.wins === b.wins && r.games < b.games)))) best.set(r.game, r);
-  }
-  return best;
+  const kings = new Map();
+  for (const r of data || []) if (r.kind === mainKind(r.game)) kings.set(r.game, r);
+  return kings;
 }
 
 export function renderRules(el) {
@@ -38,10 +41,11 @@ export function renderRules(el) {
     h('p', { class: 'muted small' }, 'Mit Bier bezahlst du im Shop deine Emojis.'),
     earnBox());
   loadKings().then((map) => {
-    for (const [game, k] of map) {
+    for (const [game, r] of map) {
       const box = kingEls.get(game);
-      const p = S.players.get(k.id);
-      if (box && p) box.replaceChildren('👑 ', nameTag(p), ` · ${k.points} Pkt`);
+      const p = S.players.get(r.pid);
+      const def = RULES[game].records[r.kind];
+      if (box && p && !p.deleted_at) box.replaceChildren('👑 ', nameTag(p), ` · ${recordValue(def, r)}`);
     }
   }).catch(() => {});
 }
@@ -61,36 +65,32 @@ export async function renderGamePage(el, gameId) {
     h('h3', {}, 'So geht’s'),
     h('ul', { class: 'rule-list' }, R.rules.map((t) => h('li', {}, t))),
     h('h3', {}, 'King 👑'), kingBox,
-    h('h3', {}, 'Rekorde'), recBox,
-    h('p', { class: 'hint' }, `${isBeta() ? 'Seit dem Start (Beta)' : 'Seit Season 1'}, nur Wertungsspiele – beim Dauerbrenner zählt jedes Spiel. Bei Gleichstand zählt, wer es zuerst geschafft hat.`));
+    h('h3', {}, 'Weitere Rekorde'), recBox,
+    h('p', { class: 'hint' }, `${isBeta() ? 'Seit dem Start (Beta)' : 'Seit Season 1'}, nur Wertungsspiele. Bei Gleichstand zählt, wer es zuerst geschafft hat.`));
 
   try {
-    const [{ data: recs, error }, kings] = await Promise.all([
-      sb.from('game_records').select('*').eq('game', gameId),
-      loadKings(),
-    ]);
+    const { data: recs, error } = await sb.from('game_records').select('*').eq('game', gameId);
     if (error) throw error;
     if (!el.isConnected) return;
-    const k = kings.get(gameId);
-    kingBox.innerHTML = '';
-    kingBox.append(k && S.players.get(k.id)
-      ? h('div', { class: 'king' }, nameTag(S.players.get(k.id), { link: true }),
-          h('span', { class: 'muted small' }, ` ${k.points} Punkte · ${k.wins} ${k.wins === 1 ? 'Sieg' : 'Siege'}`))
-      : h('p', { class: 'muted' }, 'Noch kein King – hol dir die Krone!'));
-
     const defs = { ...(R.records || {}), ...COMMON_RECORDS };
-    const order = ['fast', 'best', 'streak', 'plays'];
-    const rows = order.filter((kind) => defs[kind]).map((kind) => {
-      const [icon, label, fmt] = defs[kind];
-      const r = (recs || []).find((x) => x.kind === kind);
+    const row = (kind, r, crown) => {
+      const def = defs[kind];
       const p = r ? S.players.get(r.pid) : null;
-      return h('li', { class: 'row record' },
-        h('span', { class: 'record-icon' }, icon),
-        h('div', { class: 'record-main' }, h('div', { class: 'muted small' }, label),
-          r && p ? h('div', {}, nameTag(p, { link: true })) : h('div', { class: 'muted' }, 'noch frei')),
+      return h('li', { class: 'row record' + (crown ? ' king-row' : '') },
+        h('span', { class: 'record-icon' }, crown ? '👑' : def[0]),
+        h('div', { class: 'record-main' }, h('div', { class: 'muted small' }, crown ? `${def[0]} ${def[1]}` : def[1]),
+          r && p ? h('div', {}, nameTag(p, { link: true })) : h('div', { class: 'muted' }, crown ? 'Noch kein King – hol dir die Krone!' : 'noch frei')),
         h('span', { class: 'spacer' }),
-        r && p ? h('b', { class: 'record-val' }, fmt(Number(r.value))) : null);
-    });
+        r && p ? h('b', { class: 'record-val' }, recordValue(def, r)) : null);
+    };
+    // King: der Hauptrekord des Spiels
+    const main = mainKind(gameId);
+    kingBox.innerHTML = '';
+    if (main) {
+      kingBox.append(h('ul', { class: 'list' }, row(main, (recs || []).find((x) => x.kind === main), true)),
+        h('p', { class: 'hint' }, `King ist, wer diesen Rekord hält.${gameId === 'quiz' ? ' Haben mehrere 7 von 7, ist King, wer es öfter geschafft hat.' : ''}`));
+    }
+    const rows = ['streak', 'plays'].filter((kind) => defs[kind]).map((kind) => row(kind, (recs || []).find((x) => x.kind === kind), false));
     recBox.append(h('ul', { class: 'list' }, rows));
   } catch (e) {
     kingBox.innerHTML = '';

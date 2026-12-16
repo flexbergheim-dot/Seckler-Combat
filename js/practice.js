@@ -1,13 +1,13 @@
 // Hüpf-Rennen alleine üben – zählt nicht, ohne Gegner und ohne Server.
 // Nutzt dieselbe Spielansicht wie das echte Rennen (jump.js), nur mit einem „Übungs-Spiel“.
-import { h, nameTag, closeAllModals, ts } from './ui.js';
+import { h, nameTag, closeAllModals, ts, raceSecs } from './ui.js';
 import { S } from './core.js';
 import { renderMain } from './app.js';
 import * as jump from './jump.js';
 
 const LIMIT = 180; // wie im echten Rennen: nach 3 Minuten ist Schluss
 const BEST = 'sc_practice_best';
-const secs = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+const secs = raceSecs;
 
 export function startPractice() {
   if (S.game || S.inMatch) return;

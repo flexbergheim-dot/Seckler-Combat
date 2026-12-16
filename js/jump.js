@@ -3,9 +3,10 @@
 // Strecke und Physik stecken in jump-engine.js. Die Figur des Gegners kommt live über einen
 // Funk-Kanal; hakt der, gibt es den Fortschritt und die Störaktionen trotzdem über den Server.
 import { sb } from './core.js';
-import { h, ts } from './ui.js';
+import { h, ts, raceSecs } from './ui.js';
 import { sabresImage, SABRES_RATIO, raceFlagImage, customEmojiImage, customEmojiFoot, beerImage, BEER_RATIO } from './brand.js';
 import * as E from './jump-engine.js';
+import { foundEgg } from './eggs.js';
 
 const STEP = 1 / 120;                 // Rechenschritt der Physik (s)
 const SEND_POS = 0.125;               // so oft geht meine Position an den Gegner (s)
@@ -19,6 +20,7 @@ const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", s
 const TEXT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 // Nur zum Testen auf dem eigenen Rechner: der Computer steuert (nie auf der echten Seite)
 const AUTO = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('sc_autopilot') === '1';
+const WRAPS = 10;
 // Eigentor-Wahrscheinlichkeit (zum Testen lokal einstellbar)
 const ownGoalChance = () => (AUTO && localStorage.getItem('sc_owngoal') != null ? Number(localStorage.getItem('sc_owngoal')) : E.OWN_GOAL);
 
@@ -48,7 +50,7 @@ const TRAP_TEXT = {
   crumble: '💥 Die Plattform war morsch!',
 };
 
-const secs = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+const secs = raceSecs;
 function clock(t) {
   const s = Math.max(0, Math.floor(t));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -76,6 +78,7 @@ export function createView(ctx) {
   let raceT0 = null;        // performance.now() beim Start (Rennzeit 0)
   let lastFrame = null;
   let acc = 0;
+  let wraps = 0;   // wie oft über den Rand (je Rennen)
   let raf = null;
   let ended = false;
   let destroyed = false;
@@ -109,10 +112,11 @@ export function createView(ctx) {
   const oppName = () => (ctx.opponent && ctx.opponent.name) || 'Gegner';
   const st = () => (ctx.match && ctx.match.state) || {};
 
-  function say(text, sec = 2.2) {
-    msgs.push({ text, until: performance.now() + sec * 1000, lines: null });
+  // Meldung oben im Bild. icon 'flag': die Sansibar-Fahne (wie an der Strecke) vor dem Text
+  function say(text, sec = 2.2, icon = null) {
+    msgs.push({ text, until: performance.now() + sec * 1000, lines: null, icon });
     while (msgs.length > 3) msgs.shift();
-    if (AUTO) log.push(text);
+    if (AUTO) log.push(icon === 'flag' ? `[Fahne] ${text}` : text);
   }
 
   // ---------- Funk-Kanal zum Gegner ----------
@@ -285,7 +289,10 @@ export function createView(ctx) {
         acc -= STEP;
         simT += STEP;
         const dir = autoOn ? E.autopilot(rn, tr, simT) : inputDir();
+        const x0 = rn.x;
         for (const e of E.step(rn, tr, STEP, simT, dir)) onEvent(e, simT);
+        // über den Rand auf die andere Seite gelaufen (Geheimnis, siehe eggs.js)
+        if (Math.abs(rn.x - x0) > E.W / 2 && ++wraps === WRAPS) foundEgg('world', { say: (text) => say(text, 3.2) });
         if (rn.done) break;
       }
       updateBooster(dt);
@@ -316,7 +323,7 @@ export function createView(ctx) {
       for (let i = 0; i < 5; i++) crumbs.push({ x: E.wrap(E.platX(p, t) + (i - 2) * (p.w / 5)), y: p.y, vy: 6 + i * 5, t0: t });
       say(TRAP_TEXT[e.why] || TRAP_TEXT.crumble, 1.8);
       if (navigator.vibrate) navigator.vibrate(40);
-    } else if (e.e === 'station') say(`🚩 Fahne ${e.k} von ${E.SECTIONS - 1}`, 1.6);
+    } else if (e.e === 'station') say(`Fahne ${e.k} von ${E.SECTIONS - 1}`, 1.6, 'flag');
     else if (e.e === 'fall') {
       say(e.k ? `Runtergefallen – weiter an Fahne ${e.k}` : 'Runtergefallen – zurück zum Start', 2);
       saveFalls();
@@ -624,7 +631,9 @@ export function createView(ctx) {
     g.restore();
   }
 
-  // Licht aus: alles dunkel bis auf einen großen Lichtkreis um die eigene Figur
+  // Licht aus: alles komplett schwarz bis auf einen Lichtkreis um die eigene Figur
+  // (Durchmesser etwa 2/3 der Breite, weicher Rand). Uhr und Meldungen kommen danach und bleiben sichtbar.
+  const DARK_R = 33;
   function drawDark(t, w, H, k, cam) {
     const left = rn.until.dark - t;
     const a = Math.max(0, Math.min(1, left / 0.4, (E.DURATION.dark - left) / 0.25));
@@ -637,12 +646,12 @@ export function createView(ctx) {
     d.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
     d.globalCompositeOperation = 'source-over';
     d.clearRect(0, 0, w, H);
-    d.fillStyle = `rgba(10, 10, 10, ${0.86 * a})`;
+    d.fillStyle = `rgba(0, 0, 0, ${a})`;
     d.fillRect(0, 0, w, H);
     d.globalCompositeOperation = 'destination-out';
-    const X = rn.x * k, Y = H - (rn.y + E.FIG / 2 - cam) * k, R = 62 * k;
+    const X = rn.x * k, Y = H - (rn.y + E.FIG / 2 - cam) * k, R = DARK_R * k;
     for (const dx of [0, -w, w]) {
-      const gr = d.createRadialGradient(X + dx, Y, R * 0.6, X + dx, Y, R);
+      const gr = d.createRadialGradient(X + dx, Y, R * 0.72, X + dx, Y, R);
       gr.addColorStop(0, 'rgba(0, 0, 0, 1)');
       gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
       d.fillStyle = gr;
@@ -829,7 +838,8 @@ export function createView(ctx) {
 
   function drawHud(t, now, w, H, k) {
     g.textBaseline = 'top';
-    g.fillStyle = INK;
+    // bei „Licht aus“ ist der Hintergrund schwarz: Uhr und Symbole dann hell
+    g.fillStyle = t != null && active('dark', t) ? PAPER : INK;
     // Rennuhr (die letzten 30 Sekunden als Countdown)
     if (t != null && t >= 0) {
       const late = myMs == null && t > LIMIT - 30;
@@ -884,14 +894,27 @@ export function createView(ctx) {
     const lineH = 5.4 * k;
     let y = H * 0.13;
     for (const m of msgs) {
-      if (!m.lines) m.lines = splitLines(m.text, w - 14 * k);
-      const tw = Math.min(w - 6 * k, Math.max(...m.lines.map((l) => g.measureText(l).width)) + 8 * k);
+      const img = m.icon === 'flag' ? raceFlagImage() : null;
+      const bs = lineH * 1.4, bw = bs * 0.92;    // Plättchen mit der Fahne
+      const iw = img ? bw + 1.4 * k : 0;         // Platz dafür links vom Text
+      if (!m.lines) m.lines = splitLines(m.text, w - 14 * k - iw);
+      const textW = Math.max(...m.lines.map((l) => g.measureText(l).width));
+      const tw = Math.min(w - 6 * k, textW + 8 * k + iw);
       const bh = m.lines.length * lineH + 3.4 * k;
       g.fillStyle = INK;
       roundRect(w / 2 - tw / 2, y, tw, bh, 2.5 * k);
       g.fill();
       g.fillStyle = '#fff';
-      m.lines.forEach((l, i) => g.fillText(l, w / 2, y + 1.7 * k + lineH * (i + 0.5), w - 10 * k));
+      m.lines.forEach((l, i) => g.fillText(l, w / 2 + iw / 2, y + 1.7 * k + lineH * (i + 0.5), w - 10 * k - iw));
+      if (img) {
+        // helles Plättchen, damit die dunkle Fahne auf der dunklen Meldung zu sehen ist
+        const bx = w / 2 + iw / 2 - Math.min(textW, w - 10 * k - iw) / 2 - iw, by = y + 1.7 * k - 0.2 * lineH;
+        g.fillStyle = PAPER;
+        roundRect(bx, by, bw, bs, 1.6 * k);
+        g.fill();
+        g.drawImage(img, bx + bs * 0.02, by + bs * 0.06, bs * 0.88, bs * 0.88);
+        g.fillStyle = '#fff';
+      }
       y += bh + 2 * k;
     }
   }
@@ -1028,7 +1051,7 @@ export function createView(ctx) {
       const parts = [];
       if (mine != null) parts.push(`Deine Zeit: ${secs(mine)}`);
       if (theirs != null) parts.push(`${oppName()}: ${secs(theirs)}`);
-      if (m.is_draw && mine != null && theirs != null) parts.push('weniger als eine halbe Sekunde Abstand!');
+      if (m.is_draw && mine != null && theirs != null) parts.push('exakt gleiche Zeit!');
       return parts.join(' · ');
     },
     status(m) {

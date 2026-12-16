@@ -1,8 +1,10 @@
 // Quiz-Duell – Spielansicht (Rahmen, Timer usw. kommen aus match.js)
-// Ablauf (vom Server gesteuert): Countdown → 7× (Frage 15 s → Auflösung 8 s) → Ergebnis.
-// Countdown und Auflösung lassen sich abkürzen: Tippen beide auf „Los!“ bzw. „Weiter“,
+// Ablauf (vom Server gesteuert): Countdown → 7× (Frage 30 s → Auflösung 8 s) → Ergebnis.
+// Haben beide geantwortet, bleibt die Frage stehen (die Zeit läuft weiter) und es gibt „Weiter“.
+// Countdown, Frage und Auflösung lassen sich so abkürzen: Tippen beide auf „Los!“ bzw. „Weiter“,
 // geht es sofort weiter (Server-Funktion quiz_go).
 import { h, nameTag, ts, beerIcon } from './ui.js';
+import { foundEgg } from './eggs.js';
 
 const CATS = {
   klo: ['🚽', 'Körper & Klo'],
@@ -15,7 +17,7 @@ const CATS = {
   tiere: ['🐾', 'Tiere'], // gibt es nicht mehr, steht aber noch in alten Spielen
 };
 const LETTERS = ['A', 'B', 'C', 'D'];
-const SECONDS = { intro: 7, question: 15, reveal: 8 };
+const SECONDS = { intro: 7, question: 30, reveal: 8 };
 
 export function createView(ctx) {
   const root = h('div', { class: 'qz' });
@@ -66,20 +68,22 @@ export function createView(ctx) {
     ctx.rerender();
   }
 
-  // „Los!“ (vor Frage 1) bzw. „Weiter“ (nach der Auflösung)
+  // „Los!“ (vor Frage 1), „Weiter“ (beide haben geantwortet) bzw. „Weiter“ (nach der Auflösung)
   const goKey = (s) => `${s.phase}:${Number(s.qi)}`;
   const iAmReady = (s) => !!s['go' + meN()] || goSent.has(goKey(s));
+  const bothDone = (s) => s.phase === 'question' && !!s.done1 && !!s.done2;
+  const canGo = (s) => s.phase === 'intro' || s.phase === 'reveal' || bothDone(s);
 
   async function go() {
     const m = ctx.match;
     if (!m || m.status !== 'active' || sending) return;
     const s = m.state;
-    if (s.phase !== 'intro' && s.phase !== 'reveal') return;
+    if (!canGo(s)) return;
     if (iAmReady(s)) return;
     const k = goKey(s);
     goSent.add(k);
     ctx.rerender();
-    const res = await ctx.call('quiz_go', { p_qi: Number(s.qi) });
+    const res = await ctx.call('quiz_go', { p_qi: Number(s.qi), p_phase: s.phase });
     if (!res) { goSent.delete(k); ctx.rerender(); }
   }
 
@@ -108,7 +112,7 @@ export function createView(ctx) {
     root.innerHTML = '';
     els = { num: h('div', { class: 'qz-bignum' }), ...goButtons() };
     root.append(h('div', { class: 'qz-intro' },
-      h('div', { class: 'qz-icon' }, '❓'),
+      secretIcon(),
       h('h3', {}, 'Quiz-Duell'),
       h('p', {}, `${Number(s.total) || 7} Fragen · je ${SECONDS.question} Sekunden`),
       h('p', { class: 'muted' }, 'Ihr bekommt beide gleichzeitig dieselbe Frage. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.'),
@@ -116,6 +120,21 @@ export function createView(ctx) {
       els.num,
       h('p', { class: 'muted small' }, 'Tippt ihr beide auf „Los!“, geht es sofort los.'),
       els.go, els.ready));
+  }
+
+  // Fragezeichen im Countdown: ganz schnell oft antippen … (Geheimnis, siehe eggs.js)
+  function secretIcon() {
+    const el = h('div', { class: 'qz-icon' }, '❓');
+    let taps = [];
+    el.addEventListener('click', () => {
+      const now = Date.now();
+      taps = taps.filter((t) => now - t < 2500).concat(now);
+      if (taps.length < 5 || el.classList.contains('nerd')) return;
+      el.textContent = '🤓';
+      el.classList.add('nerd');
+      foundEgg('quiz');
+    });
+    return el;
   }
 
   function buildQuestion(s) {
@@ -189,12 +208,15 @@ export function createView(ctx) {
       });
       els.info.innerHTML = '';
       if (s['done' + op] && !done) els.info.append(nameTag(opp), ' hat schon geantwortet!');
-      else if (done) els.info.append(h('span', { class: 'muted' }, s['done' + op] ? 'Beide haben geantwortet.' : '✓ Antwort abgegeben'));
+      else if (done) els.info.append(h('span', { class: 'muted' }, s['done' + op] ? 'Beide haben geantwortet – lest die Frage in Ruhe nochmal.' : '✓ Antwort abgegeben'));
       els.fact.hidden = true;
-      els.next.textContent = '';
       els.secs.hidden = false;
-      els.go.hidden = true;
-      els.ready.innerHTML = '';
+      if (bothDone(s)) updateGo(s);   // „Weiter“: die Auflösung kommt, wenn beide tippen (oder die Zeit um ist)
+      else {
+        els.next.textContent = '';
+        els.go.hidden = true;
+        els.ready.innerHTML = '';
+      }
       return;
     }
 
@@ -277,7 +299,9 @@ export function createView(ctx) {
       if (s.phase === 'question') {
         const done = !!s['done' + me] || getPick(Number(s.qi)) != null;
         if (!done) return h('b', {}, 'Wähle deine Antwort!');
-        return s['done' + op] ? h('span', {}, 'Auflösung kommt …') : h('span', {}, 'Warte auf ', nameTag(opp), ' …');
+        if (!s['done' + op]) return h('span', {}, 'Warte auf ', nameTag(opp), ' …');
+        return iAmReady(s) ? h('span', {}, 'Auflösung, sobald ', nameTag(opp), ' auch „Weiter“ tippt …')
+          : h('b', {}, 'Beide haben geantwortet – „Weiter“ zeigt die Lösung.');
       }
       const e = lastEntry(s), c = e['c' + me];
       if (!isNum(c)) return h('b', { class: 'warn' }, 'Zu langsam – keine Antwort.');
@@ -315,6 +339,7 @@ export function createView(ctx) {
         if (s.phase === 'question') {
           els.secs.textContent = `${Math.ceil(left)} s`;
           els.secs.classList.toggle('low', left < 6);
+          if (bothDone(s)) els.next.textContent = left < 1 ? 'Auflösung kommt …' : `Auflösung spätestens in ${Math.ceil(left)} s`;
         } else if (s.phase === 'reveal') {
           const lastQ = Number(s.qi) + 1 >= (Number(s.total) || 7);
           els.next.textContent = left < 1 ? (lastQ ? 'Gleich kommt das Ergebnis …' : 'Nächste Frage kommt …')
@@ -324,7 +349,7 @@ export function createView(ctx) {
       // Der Server schaltet beim nächsten Herzschlag weiter: kurz nach Ablauf anstupsen.
       // Beim Warten auf den Gegner öfter nachfragen (falls Live-Updates nicht ankommen).
       const waiting = (s.phase === 'question' && s['done' + meN()] && !s['done' + oppN()])
-        || ((s.phase === 'intro' || s.phase === 'reveal') && iAmReady(s) && !s['go' + oppN()]);
+        || (canGo(s) && iAmReady(s) && !s['go' + oppN()]);
       if ((now > dl + 1300 || waiting) && Date.now() - lastPoke > (waiting ? 2000 : 1500)) {
         lastPoke = Date.now();
         ctx.refresh();

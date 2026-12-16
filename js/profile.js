@@ -3,6 +3,8 @@ import { GAMES, COLORS } from './config.js';
 import { h, add, modal, toast, nameTag, errorText, hasCrown, fmtDate } from './ui.js';
 import { S, sb, rpc, ownedBy, seasonByNum, isBeta, tierOf, loadPlayers, livePlayers, loadRenames } from './core.js';
 import { challengeDialog, canChallenge, isSingleEmoji, renderMain } from './app.js';
+import { emojiRain } from './emojis.js';
+import { foundEgg } from './eggs.js';
 
 const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
@@ -17,6 +19,23 @@ export function placeOf(rows, id) {
   const me = rows.find((r) => r.id === id);
   if (!me) return null;
   return 1 + rows.filter((r) => r.points > me.points).length;
+}
+
+// Großes Emoji im Profil: ganz schnell oft antippen … (Geheimnis, siehe eggs.js)
+const FAN = { taps: 7, ms: 3000 };
+function fanEmoji(emoji) {
+  const el = h('div', { class: 'big-emoji tap-secret' }, emoji);
+  let taps = [];
+  el.addEventListener('click', () => {
+    const now = Date.now();
+    taps = taps.filter((t) => now - t < FAN.ms).concat(now);
+    if (taps.length < FAN.taps) return;
+    taps = [];
+    emojiRain(emoji, 4);
+    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    foundEgg('fan');
+  });
+  return el;
 }
 
 export async function renderProfile(el, id) {
@@ -36,7 +55,7 @@ export async function renderProfile(el, id) {
 
   add(el,
     h('div', { class: 'profile-head' },
-      h('div', { class: 'big-emoji' }, p.emoji),
+      fanEmoji(p.emoji),
       h('h2', { style: { color: p.color } }, p.name, hasCrown(p.id) ? h('span', { class: 'crown-big', title: 'Champion der letzten Season' }, ' 👑') : null),
       trophyRow),
     !mine && canChallenge(p)
@@ -96,13 +115,13 @@ export async function renderProfile(el, id) {
   if (h2h) {
     const total = (h2h.wins || 0) + (h2h.draws || 0) + (h2h.losses || 0);
     h2hBox.hidden = false;
-    if (!total) h2hBox.append(h('p', { class: 'muted' }, 'Ihr habt noch nicht gegeneinander gespielt.'));
+    if (!total) h2hBox.append(h('p', { class: 'muted' }, 'Ihr hattet noch kein Wertungsspiel gegeneinander.'));
     else {
       h2hBox.append(h('div', { class: 'h2h-row' },
         h('div', { class: 'h2h-side' }, h('b', { class: 'c-win' }, h2h.wins || 0), h('span', {}, 'Du')),
         h('div', { class: 'h2h-mid' }, h('b', { class: 'c-draw' }, h2h.draws || 0), h('span', {}, 'Unentsch.')),
         h('div', { class: 'h2h-side' }, h('b', { class: 'c-loss' }, h2h.losses || 0), h('span', {}, p.name))),
-        h('p', { class: 'hint center' }, `${total} ${total === 1 ? 'Spiel' : 'Spiele'} ${isBeta() ? 'in der Beta' : 'seit Season 1'}`));
+        h('p', { class: 'hint center' }, `${total} ${total === 1 ? 'Wertungsspiel' : 'Wertungsspiele'} ${isBeta() ? 'in der Beta' : 'seit Season 1'} – Freundschaftsspiele zählen nicht`));
     }
   }
 

@@ -177,7 +177,7 @@ create table if not exists public.owned_emojis (
 -- Bier-Konto (in der App heißt die Währung „Bier“): jede Gutschrift/Ausgabe eine Zeile; Kontostand = Summe.
 -- kind: starter, wins (je 5 Siege), streak (je 3 Siege am Stück), losses (je 10 Niederlagen),
 --       place (Season-Platz 1–3), buy (Emoji gekauft), reset (Neustart mit Season 1),
---       egg (Easter Egg gefunden: einmal in der Beta, einmal ab Season 1),
+--       egg (Easter Egg gefunden: je Geheimnis einmal in der Beta und einmal ab Season 1; 3/2/1 Bier je nach Reihenfolge),
 --       bottle (Bierflasche im Spiel), quiz7 (Quiz 7 von 7), record (neuer Rekord),
 --       clean (Weiße Weste), blitz (Blitzsieg), nofall (Ohne Absturz), king (Königsmörder)
 create table if not exists public.token_ledger (
@@ -322,13 +322,14 @@ where m.status = 'finished'
   and m.finished_at >= coalesce((select s.starts_at from public.seasons s where s.num = 1), '-infinity'::timestamptz)
 group by x.pid, m.game;
 
--- Rekorde je Spiel (seit Season 1 bzw. ganze Beta, nur Wertungsspiele; Dauerbrenner zählt alle Spiele):
+-- Rekorde je Spiel (seit Season 1 bzw. ganze Beta, nur Wertungsspiele):
 --   fast   4 gewinnt: wenigste Züge bei einem echten Sieg · Schiffe versenken: wenigste Schüsse bei einem echten Sieg
 --          · Hüpf-Rennen: schnellste Zielzeit (ms)
---   best   Quiz: meiste richtige Antworten in einem Spiel
+--   best   Quiz: meiste richtige Antworten in einem Spiel. Bei 7 von 7 zählt, wer es öfter geschafft hat
+--          (times = wie oft); wer gleich oft hat, verliert gegen den, der es zuerst so oft geschafft hat.
 --   streak längste Siegesserie in diesem Spiel
 --   plays  Dauerbrenner: die meisten Spiele
--- Bei Gleichstand zählt, wer es zuerst geschafft hat.
+-- Bei Gleichstand zählt, wer es zuerst geschafft hat. Der Halter von fast bzw. best ist der King 👑 des Spiels.
 create or replace view public.game_records with (security_invoker = on) as
 with pm as (
   select m.id, m.game, m.finished_at, m.ranked, m.end_reason, x.pid,
@@ -343,16 +344,24 @@ with pm as (
    where m.status = 'finished'
      and m.finished_at >= coalesce((select s.starts_at from public.seasons s where s.num = 1), '-infinity'::timestamptz)
 ), fast as (
-  select distinct on (game) game, 'fast'::text as kind, pid, v as value, finished_at as at
+  select distinct on (game) game, 'fast'::text as kind, pid, v as value, finished_at as at, null::bigint as times
     from pm
    where ranked and v is not null and game <> 'quiz'
      and ((won and end_reason = 'win') or game = 'jump')   -- Aufgeben/Weggehen zählt nicht als schneller Sieg
    order by game, v asc, finished_at asc
+), qtop as (
+  select game, pid, max(v) as v from pm where ranked and v is not null and game = 'quiz' group by game, pid
+), qcount as (
+  select q.game, q.pid, q.v, count(*) as times, min(x.finished_at) as first_at, max(x.finished_at) as last_at
+    from qtop q join pm x on x.game = q.game and x.pid = q.pid and x.ranked and x.v = q.v
+   group by q.game, q.pid, q.v
 ), best as (
-  select distinct on (game) game, 'best'::text as kind, pid, v as value, finished_at as at
-    from pm
-   where ranked and v is not null and game = 'quiz'
-   order by game, v desc, finished_at asc
+  -- unter 7: wer die Zahl zuerst hatte · bei 7: wer es öfter hat, bei gleich oft: wer zuerst so oft
+  select distinct on (game) game, 'best'::text as kind, pid, v as value,
+         case when v >= 7 then last_at else first_at end as at, times
+    from qcount
+   order by game, v desc, case when v >= 7 then times else 1 end desc,
+            case when v >= 7 then last_at else first_at end asc
 ), gi as (
   select game, pid, won, finished_at,
          row_number() over (partition by game, pid order by finished_at, id)
@@ -361,12 +370,12 @@ with pm as (
 ), runs as (
   select game, pid, count(*) as len, max(finished_at) as at from gi where won group by game, pid, grp
 ), streak as (
-  select distinct on (game) game, 'streak'::text as kind, pid, len::numeric as value, at
+  select distinct on (game) game, 'streak'::text as kind, pid, len::numeric as value, at, null::bigint as times
     from runs order by game, len desc, at asc
 ), pc as (
-  select game, pid, count(*) as n, max(finished_at) as at from pm group by game, pid
+  select game, pid, count(*) as n, max(finished_at) as at from pm where ranked group by game, pid
 ), plays as (
-  select distinct on (game) game, 'plays'::text as kind, pid, n::numeric as value, at
+  select distinct on (game) game, 'plays'::text as kind, pid, n::numeric as value, at, null::bigint as times
     from pc order by game, n desc, at asc
 )
 select * from fast union all select * from best union all select * from streak union all select * from plays;
@@ -461,10 +470,10 @@ begin
   return n > 0;
 end $$;
 
--- Die geltenden Rekorde eines Spiels (fast/best/streak, ohne Dauerbrenner): {kind: {pid, v}}
+-- Die geltenden Rekorde eines Spiels (fast/best/streak, ohne Dauerbrenner): {kind: {pid, v, t}} (t = wie oft, Quiz)
 create or replace function private.records_of(p_game text)
 returns jsonb language sql stable security definer set search_path = public, private as $$
-  select coalesce(jsonb_object_agg(r.kind, jsonb_build_object('pid', r.pid, 'v', r.value)), '{}'::jsonb)
+  select coalesce(jsonb_object_agg(r.kind, jsonb_build_object('pid', r.pid, 'v', r.value, 't', r.times)), '{}'::jsonb)
     from public.game_records r
    where r.game = p_game and r.kind in ('fast', 'best', 'streak');
 $$;
@@ -507,15 +516,20 @@ begin
     end if;
   end loop;
 
-  -- Neuer Rekord: nur wenn es schon einen gab und er echt verbessert wurde (Gleichstand zählt nicht)
+  -- Neuer Rekord: nur wenn es schon einen gab und er echt verbessert wurde (Gleichstand zählt nicht).
+  -- Quiz bei 7 von 7: verbessert, wer es jetzt öfter geschafft hat als der bisherige Rekord.
   if m.ranked and p_rec is not null then
     v_new := private.records_of(m.game);
     foreach k in array array['fast', 'best', 'streak'] loop
       continue when not (p_rec ? k and v_new ? k);
       pid := (v_new->k->>'pid')::uuid;
       continue when pid is distinct from m.p1 and pid is distinct from m.p2;
-      continue when not coalesce(case when k = 'fast' then (v_new->k->>'v')::numeric < (p_rec->k->>'v')::numeric
-                                      else (v_new->k->>'v')::numeric > (p_rec->k->>'v')::numeric end, false);
+      continue when not coalesce(case
+        when k = 'fast' then (v_new->k->>'v')::numeric < (p_rec->k->>'v')::numeric
+        when k = 'best' then (v_new->k->>'v')::numeric > (p_rec->k->>'v')::numeric
+          or ((v_new->k->>'v')::numeric >= 7 and (v_new->k->>'v')::numeric = (p_rec->k->>'v')::numeric
+              and coalesce((v_new->k->>'t')::int, 0) > coalesce((p_rec->k->>'t')::int, 0))
+        else (v_new->k->>'v')::numeric > (p_rec->k->>'v')::numeric end, false);
       if k = 'streak' then
         -- je Siegesserie nur einmal: seit dem letzten Spiel (dieser Art), das nicht gewonnen wurde
         select coalesce(max(x.finished_at), private.epoch()) into v_since
@@ -684,7 +698,7 @@ language sql stable security definer set search_path = public, private as $$
     from st join players pl on pl.id = st.player and pl.deleted_at is null;
 $$;
 
--- Season-Rückblick (wird beim Abschluss gespeichert)
+-- Season-Rückblick (wird beim Abschluss gespeichert). Spiele zählen nur als Wertungsspiele.
 create or replace function private.season_recap(p_num int)
 returns jsonb language sql stable security definer set search_path = public, private as $$
   with mm as (
@@ -693,7 +707,7 @@ returns jsonb language sql stable security definer set search_path = public, pri
       from matches m
       cross join lateral (values (1, m.p1), (2, m.p2)) as x(n, pid)
       join players pl on pl.id = x.pid and pl.deleted_at is null
-     where m.status = 'finished' and m.season = p_num
+     where m.status = 'finished' and m.season = p_num and m.ranked
   ), most as (
     select pid, count(*) as n from mm group by pid order by n desc, pid limit 1
   ), fav as (
@@ -974,16 +988,45 @@ returns int[] language sql immutable as $$
   ) q;
 $$;
 
+-- Schiffe versenken: Feld für die versteckte Bierflasche, wenn beide Flotten stehen.
+-- Am liebsten auf freiem Wasser – auf beiden Meeren kein Schiff und auch keins daneben (auch nicht
+-- schräg). So kann keiner die Flasche verlieren, weil das Wasser rund um ein versenktes Schiff
+-- gesperrt wird. Gibt es so ein Feld nicht (selten), dann Wasser auf beiden Meeren mit möglichst
+-- wenig Schiffsteilen drumherum.
+create or replace function private.bs_bottle_cell(p_match uuid)
+returns int language sql volatile security definer set search_path = public, private as $$
+  with ship as (
+    select distinct e.v::int as cell
+      from private.bs_fleets f, jsonb_array_elements(f.ships) as s(ship), jsonb_array_elements_text(s.ship) as e(v)
+     where f.match_id = p_match
+  ), cand as (
+    select c.cell,
+           (select count(*) from ship x
+             where abs(x.cell / 8 - c.cell / 8) <= 1 and abs(x.cell % 8 - c.cell % 8) <= 1) as near
+      from generate_series(0, 63) as c(cell)
+     where not exists (select 1 from ship x where x.cell = c.cell)
+  )
+  select cell from cand order by near, random() limit 1;
+$$;
+
 -- Spieler n ist fertig mit Setzen; sind beide fertig, beginnt die Schlacht
 create or replace function private.bs_set_ready(p_match uuid, n text)
 returns void language plpgsql security definer set search_path = public, private as $$
-declare st jsonb;
+declare st jsonb; v_cell int;
 begin
   select state into st from matches where id = p_match;
   st := jsonb_set(st, array['ready' || n], 'true'::jsonb);
   st := jsonb_set(st, '{seq}', to_jsonb(coalesce((st->>'seq')::int, 0) + 1));
   if coalesce((st->>'ready1')::boolean, false) and coalesce((st->>'ready2')::boolean, false) then
     st := jsonb_set(st, '{phase}', '"battle"'::jsonb);
+    -- Bierflasche (wenn dieses Spiel eine hat): erst jetzt verstecken, wo beide Flotten feststehen
+    if jsonb_typeof(st->'bottle') = 'object' and st->'bottle'->>'by' is null then
+      v_cell := private.bs_bottle_cell(p_match);
+      if v_cell is not null then
+        insert into private.hidden_bottles (match_id, cell) values (p_match, v_cell)
+          on conflict (match_id) do update set cell = excluded.cell;
+      end if;
+    end if;
     update matches
        set state = st, turn = case when random() < 0.5 then p1 else p2 end,
            turn_deadline = now() + interval '20 seconds'
@@ -1084,7 +1127,7 @@ begin
   return n;
 end $$;
 
--- Quiz: Frage Nr. p_qi zeigen (15 Sekunden). Die richtige Antwort bleibt geheim.
+-- Quiz: Frage Nr. p_qi zeigen (30 Sekunden). Die richtige Antwort bleibt geheim.
 create or replace function private.quiz_open(p_match uuid, p_qi int)
 returns void language plpgsql security definer set search_path = public, private as $$
 declare m matches; r private.quiz_rounds; qq private.quiz_questions;
@@ -1099,7 +1142,7 @@ begin
            'a', (select jsonb_agg(qq.a[u.k] order by u.ord) from unnest(r.perm) with ordinality as u(k, ord)),
            'done1', false, 'done2', false, 'go1', false, 'go2', false,
            'seq', coalesce((m.state->>'seq')::int, 0) + 1),
-         turn_deadline = now() + interval '15 seconds'
+         turn_deadline = now() + interval '30 seconds'
    where id = p_match;
   insert into private.quiz_seen (player_id, question_id, seen_at)
   values (m.p1, qq.id, now()), (m.p2, qq.id, now())
@@ -1180,8 +1223,9 @@ begin
    where id = p_match and state->>'phase' = 'wait';
 end $$;
 
--- Hüpf-Rennen: Ergebnis. Wer zuerst im Ziel ist, gewinnt; weniger als 0,5 s Abstand = unentschieden;
--- nach 3 Minuten ohne Ziel = unentschieden.
+-- Hüpf-Rennen: Ergebnis. Wer zuerst im Ziel ist, gewinnt. Unentschieden nur bei exakt gleicher Zeit,
+-- so wie sie die App zeigt (auf die Zehntelsekunde gerundet: 61,3 s und 61,3 s – aber 61,3 gegen
+-- 61,4 gewinnt der Schnellere); nach 3 Minuten ohne Ziel ebenfalls unentschieden.
 create or replace function private.jump_decide(p_match uuid)
 returns void language plpgsql security definer set search_path = public, private as $$
 declare m matches; f1 int; f2 int;
@@ -1191,7 +1235,7 @@ begin
   f1 := (m.state->>'f1')::int;
   f2 := (m.state->>'f2')::int;
   if f1 is not null and f2 is not null then
-    if abs(f1 - f2) < 500 then perform finish(p_match, null, true, 'draw');
+    if round(f1 / 100.0) = round(f2 / 100.0) then perform finish(p_match, null, true, 'draw');
     elsif f1 < f2 then perform finish(p_match, m.p1, false, 'win');
     else perform finish(p_match, m.p2, false, 'win');
     end if;
@@ -1415,7 +1459,7 @@ begin
     v_turn := null;
     v_deadline := now() + interval '62 seconds';
   elsif ch.game = 'quiz' then
-    -- kurzer Countdown (+ Zeit zum Laden; „Los“ von beiden startet sofort), dann 7 Fragen mit je 15 Sekunden
+    -- kurzer Countdown (+ Zeit zum Laden; „Los“ von beiden startet sofort), dann 7 Fragen mit je 30 Sekunden
     v_state := jsonb_build_object('phase', 'intro', 'qi', -1, 'total', 7, 'score1', 0, 'score2', 0,
       'done1', false, 'done2', false, 'go1', false, 'go2', false, 'hist', '[]'::jsonb, 'seq', 0);
     v_turn := null;
@@ -1442,9 +1486,7 @@ begin
   values (ch.game, ch.from_player, me, v_turn, v_deadline, v_state,
           private.pair_ranked(ch.from_player, me))
   returning id into v_match;
-  if v_bottle and ch.game = 'battleship' then
-    insert into private.hidden_bottles (match_id, cell) values (v_match, floor(random() * 64)::int);
-  end if;
+  -- Schiffe versenken: das Feld der Bierflasche wird erst gewählt, wenn beide Flotten stehen (bs_set_ready)
   if ch.game = 'quiz' then
     v_n := private.quiz_setup(v_match, ch.from_player, me);
     if v_n < 1 then raise exception 'quiz_unavailable'; end if;
@@ -1590,14 +1632,12 @@ begin
   end if;
   if n = '1' then update private.quiz_rounds set c1 = p_choice, t1 = clock_timestamp() where match_id = p_match and qi = p_qi;
   else            update private.quiz_rounds set c2 = p_choice, t2 = clock_timestamp() where match_id = p_match and qi = p_qi; end if;
+  -- Haben beide geantwortet, bleibt die Frage trotzdem stehen (die Zeit läuft weiter): aufgelöst wird,
+  -- wenn beide „Weiter“ tippen (quiz_go) oder die Zeit um ist.
   update matches
      set state = state || jsonb_build_object('done' || n, true, 'seq', coalesce((state->>'seq')::int, 0) + 1)
    where id = p_match
   returning * into m;
-  if coalesce((m.state->>'done1')::boolean, false) and coalesce((m.state->>'done2')::boolean, false) then
-    perform private.quiz_reveal(p_match);   -- beide haben geantwortet -> sofort auflösen
-  end if;
-  select * into m from matches where id = p_match;
   return json_build_object('match', row_to_json(m), 'now', now());
 end $$;
 
@@ -1700,8 +1740,8 @@ begin
 end $$;
 
 -- Hüpf-Rennen: im Ziel! p_ms = eigene Rennzeit in Millisekunden, p_falls = wie oft runtergefallen
--- (für „Ohne Absturz“). Der Server prüft die Zeit grob gegen seine eigene Uhr. Der Gegner hat noch
--- 0,5 s (+ Funkverzögerung), um auch anzukommen – dann wird entschieden.
+-- (für „Ohne Absturz“). Der Server prüft die Zeit grob gegen seine eigene Uhr. Die Meldung des Gegners
+-- hat noch 0,5 s (+ Funkverzögerung), um auch anzukommen – dann wird entschieden.
 drop function if exists public.jump_finish(uuid, uuid, int);
 create or replace function public.jump_finish(p_token uuid, p_match uuid, p_ms int, p_falls int default null)
 returns json language plpgsql security definer set search_path = public, private as $$
@@ -1737,9 +1777,12 @@ begin
   return json_build_object('match', row_to_json(m), 'now', now());
 end $$;
 
--- Quiz-Duell: „Los“ (vor Frage 1) bzw. „Weiter“ (nach einer Auflösung). Haben beide gedrückt,
--- geht es sofort weiter – sonst wie bisher nach Ablauf der Zeit. p_qi = aktuelle Frage (-1 vor Frage 1).
-create or replace function public.quiz_go(p_token uuid, p_match uuid, p_qi int)
+-- Quiz-Duell: „Los“ (vor Frage 1), „Weiter“ (beide haben geantwortet -> Auflösung) bzw. „Weiter“
+-- (nach einer Auflösung -> nächste Frage). Haben beide gedrückt, geht es sofort weiter – sonst nach
+-- Ablauf der Zeit. p_qi = aktuelle Frage (-1 vor Frage 1); p_phase = wo der Knopf getippt wurde
+-- (kommt der Tipp zu spät an, zählt er nicht für den nächsten Abschnitt).
+drop function if exists public.quiz_go(uuid, uuid, int);
+create or replace function public.quiz_go(p_token uuid, p_match uuid, p_qi int, p_phase text default null)
 returns json language plpgsql security definer set search_path = public, private as $$
 declare me uuid := private.player_from_token(p_token); m matches; n text;
 begin
@@ -1747,15 +1790,20 @@ begin
   if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'quiz' then raise exception 'unknown_match'; end if;
   perform private.match_tick(p_match, me, true);
   select * into m from matches where id = p_match for update;
-  if m.status = 'active' and m.state->>'phase' in ('intro', 'reveal')
-     and coalesce((m.state->>'qi')::int, -1) = p_qi then
+  if m.status = 'active' and coalesce((m.state->>'qi')::int, -1) = p_qi
+     and (p_phase is null or p_phase = m.state->>'phase')
+     and (m.state->>'phase' in ('intro', 'reveal')
+          or (m.state->>'phase' = 'question' and coalesce((m.state->>'done1')::boolean, false)
+              and coalesce((m.state->>'done2')::boolean, false))) then
     n := case when m.p1 = me then '1' else '2' end;
     update matches
        set state = state || jsonb_build_object('go' || n, true, 'seq', coalesce((state->>'seq')::int, 0) + 1)
      where id = p_match
     returning * into m;
     if coalesce((m.state->>'go1')::boolean, false) and coalesce((m.state->>'go2')::boolean, false) then
-      perform private.quiz_advance(p_match);
+      if m.state->>'phase' = 'question' then perform private.quiz_reveal(p_match);
+      else perform private.quiz_advance(p_match);
+      end if;
     end if;
   end if;
   select * into m from matches where id = p_match;
@@ -1775,7 +1823,7 @@ begin
     'season', private.current_season());
 end $$;
 
--- Direkter Vergleich zweier Spieler (alle beendeten Spiele seit Season 1 bzw. der ganzen Beta)
+-- Direkter Vergleich zweier Spieler (Wertungsspiele seit Season 1 bzw. der ganzen Beta)
 create or replace function public.h2h(p_a uuid, p_b uuid)
 returns json language sql stable security definer set search_path = public, private as $$
   select json_build_object(
@@ -1783,7 +1831,7 @@ returns json language sql stable security definer set search_path = public, priv
     'draws',  count(*) filter (where is_draw),
     'losses', count(*) filter (where winner = p_b))
   from matches
-  where status = 'finished' and ((p1 = p_a and p2 = p_b) or (p1 = p_b and p2 = p_a))
+  where status = 'finished' and ranked and ((p1 = p_a and p2 = p_b) or (p1 = p_b and p2 = p_a))
     and finished_at >= private.epoch();
 $$;
 
@@ -1888,19 +1936,34 @@ begin
   return json_build_object('reaction', row_to_json(r), 'left', v_max - v_used - 1);
 end $$;
 
--- Kleines Geheimnis (Easter Egg, siehe eggTap in js/app.js): 1 Token – einmal in der Beta und
--- einmal ab Season 1 (nach dem Token-Neustart). Danach gibt es nur noch den Säbel-Regen.
-create or replace function public.easter_egg(p_token uuid)
+-- Kleine Geheimnisse (Easter Eggs, siehe js/eggs.js). Bier gibt es je Geheimnis einmal pro Spieler –
+-- in der Beta und ab Season 1 je einmal: wer es als Erstes von allen findet 3, als Zweites 2, danach 1.
+-- Das Säbel-Geheimnis ('logo') behält seinen alten Anlass ('epoch:N'), damit frühere Funde mitzählen.
+-- 'owl' zählt nur kurz nach Mitternacht (deutsche Zeit).
+drop function if exists public.easter_egg(uuid);
+create or replace function public.easter_egg(p_token uuid, p_egg text default 'logo')
 returns json language plpgsql security definer set search_path = public, private as $$
-declare me uuid := private.player_from_token(p_token); v_new int; v_bal int;
+declare
+  me uuid := private.player_from_token(p_token);
+  v_ref text; v_n int := 0; v_amt int := 0; v_new boolean := false; v_bal int;
+  v_t time := (now() at time zone 'Europe/Berlin')::time;
 begin
+  if p_egg is null or p_egg not in ('logo', 'prost', 'owl', 'quiz', 'corners', 'world', 'fan') then
+    raise exception 'unknown_egg';
+  end if;
   perform private.season_tick();
-  insert into token_ledger (player_id, amount, kind, ref)
-  values (me, 1, 'egg', 'epoch:' || private.epoch_num())
-  on conflict (player_id, kind, ref) do nothing;
-  get diagnostics v_new = row_count;
+  if p_egg <> 'owl' or v_t >= time '23:58' or v_t < time '00:35' then
+    v_ref := case when p_egg = 'logo' then '' else p_egg || ':' end || 'epoch:' || private.epoch_num();
+    perform pg_advisory_xact_lock(hashtext('egg:' || v_ref));
+    if not exists (select 1 from token_ledger where player_id = me and kind = 'egg' and ref = v_ref) then
+      select count(*) into v_n from token_ledger where kind = 'egg' and ref = v_ref;
+      v_amt := case v_n when 0 then 3 when 1 then 2 else 1 end;
+      v_new := private.award(me, v_amt, 'egg', v_ref);
+    end if;
+  end if;
   select coalesce(sum(amount), 0) into v_bal from token_ledger where player_id = me;
-  return json_build_object('found', v_new > 0, 'tokens', v_bal);
+  return json_build_object('found', v_new, 'amount', case when v_new then v_amt else 0 end,
+                           'rank', case when v_new then v_n + 1 end, 'tokens', v_bal);
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -2163,9 +2226,9 @@ grant execute on function
   public.jump_ready(uuid, uuid), public.jump_progress(uuid, uuid, numeric),
   public.jump_item(uuid, uuid, int, text, boolean), public.jump_finish(uuid, uuid, int, int),
   public.jump_bottle(uuid, uuid),
-  public.send_challenge(uuid, uuid, text, int), public.quiz_go(uuid, uuid, int), public.app_status(uuid),
+  public.send_challenge(uuid, uuid, text, int), public.quiz_go(uuid, uuid, int, text), public.app_status(uuid),
   public.h2h(uuid, uuid), public.change_pin(uuid, text, text), public.buy_item(uuid, int),
-  public.send_reaction(uuid, uuid, int), public.easter_egg(uuid),
+  public.send_reaction(uuid, uuid, int), public.easter_egg(uuid, text),
   public.admin_start_season(uuid, text, text, text, text, date, text, jsonb),
   public.admin_update_season(uuid, text, text, text), public.admin_delete_player(uuid, text, uuid),
   public.admin_reset_pin(uuid, uuid, text), public.admin_announce(uuid, text),

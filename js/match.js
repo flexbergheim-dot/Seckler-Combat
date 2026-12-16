@@ -294,13 +294,14 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     const close = () => { overlay.hidden = true; };
     const gains = h('div', { class: 'token-gain', hidden: true });
     const emo = h('div', { class: 'result-emo', hidden: true });
+    const info = view.resultInfo ? view.resultInfo(m) : null;
     overlay.innerHTML = '';
     overlay.className = 'result-overlay ' + cls;
     overlay.append(h('div', { class: 'result-box' },
       h('h2', { class: title.length > 6 ? 'long' : null }, title),
       reasons[m.end_reason] ? h('p', {}, reasons[m.end_reason]) : null,
       h('p', { class: 'pts' }, text),
-      view.resultInfo ? h('p', { class: 'muted' }, view.resultInfo(m)) : null,
+      info ? h('p', { class: 'muted' }, info) : null,
       gains, emo,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn ghost', onclick: () => exit() }, 'Zur Lobby'),

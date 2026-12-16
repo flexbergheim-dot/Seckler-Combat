@@ -154,6 +154,7 @@ h3 { font-size: 1.1rem; }
 }
 .countdown { font-size: 2.4rem; font-weight: 900; margin: 6px 0; }
 .big-emoji { font-size: 3.6rem; margin: 0; text-align: center; }
+.tap-secret { -webkit-user-select: none; user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .game-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .game-btn {
   display: flex; align-items: center; gap: 12px; background: var(--card);
@@ -165,7 +166,7 @@ h3 { font-size: 1.1rem; }
 
 /* Toast */
 .toast {
-  position: fixed; left: 50%; bottom: calc(96px + var(--safe-bottom)); transform: translateX(-50%); z-index: 30;
+  position: fixed; left: 50%; bottom: calc(96px + var(--safe-bottom)); transform: translateX(-50%); z-index: 30; pointer-events: none;
   background: var(--fg); color: var(--bg); font-weight: 700; padding: 10px 16px; border-radius: 10px;
   max-width: 90vw; text-align: center;
 }
@@ -294,7 +295,14 @@ h3 { font-size: 1.1rem; }
   position: absolute; left: 31%; top: 7%; width: 38%; height: 86%; z-index: 2; pointer-events: none;
   filter: drop-shadow(0 0 3px rgba(242, 201, 76, 0.95)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8));
 }
-.bs-beer.missed { opacity: 0.5; filter: grayscale(0.4); }
+/* keiner hat sie gefunden: am Ende deutlich zeigen und ein paar Mal pulsieren lassen */
+.bs-beer.missed { animation: bs-beer-pulse 0.4s ease-in-out 8 alternate; }
+.bs-cell.beer-missed { box-shadow: inset 0 0 0 2px var(--gold); }
+@keyframes bs-beer-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.4); filter: drop-shadow(0 0 7px rgba(242, 201, 76, 1)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); }
+}
+@media (prefers-reduced-motion: reduce) { .bs-beer.missed { animation: none; } }
 .bs-cell.beer-cell::after { opacity: 0.3; }
 .bs-cell.beer-cell.flag::before { opacity: 0.35; }
 /* Flaggschiff: kleine Sansibar-Flagge (das ✕ für Treffer bleibt obendrauf) */
@@ -394,7 +402,8 @@ h3 { font-size: 1.1rem; }
 .qz-bad { color: var(--bad); }
 .qz-intro { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0; text-align: center; }
 .qz-intro p { margin: 0; }
-.qz-icon { font-size: 3rem; }
+.qz-icon { font-size: 3rem; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.qz-icon.nerd { animation: gift 0.35s ease-in-out 6 alternate; }
 .qz-bignum { font-size: 4rem; font-weight: 900; line-height: 1.1; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .qz-review-title { margin: 4px 0 0; }
 .qz-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -463,6 +472,7 @@ html.jp-lock .result-overlay .result-box { margin: auto; }
 .token-pill {
   display: inline-flex; align-items: center; gap: 5px; background: var(--card); border: 2px solid var(--line);
   border-radius: 999px; padding: 4px 11px 4px 9px; font-size: 0.95rem; color: var(--fg);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
 .token-pill .beer { height: 1.35em; width: 0.58em; vertical-align: 0; }
 .token-pill b { font-variant-numeric: tabular-nums; }
@@ -509,6 +519,11 @@ button.nametag:active { opacity: 0.6; }
 .announce-pop-icon { font-size: 3.2rem; margin: 0; line-height: 1.1; animation: gift 1.2s ease-in-out infinite alternate; }
 .announce-pop .ceremony-kicker { color: var(--warn); margin: 6px 0 0; }
 .announce-pop-text { font-size: 1.15rem; font-weight: 700; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 16px; }
+/* Begrüßung nach der Registrierung */
+.welcome-title { font-size: 1.35rem; margin: 8px 0 12px; }
+.welcome-gift { font-size: 1.1rem; }
+.welcome-gift b { color: var(--gold); }
+.welcome-pop .btn { margin-top: 8px; }
 
 /* Season-Banner, Archiv, Siegerehrung, Rückblick */
 .season-banner { border: 2px solid var(--line); border-left-width: 6px; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; background: var(--card); }
@@ -652,6 +667,13 @@ textarea.input { resize: vertical; font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .rx-drop { display: none; }
 }
+/* Doppeltipp auf die Säbel oben links */
+.clash-back { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, 0.62); pointer-events: none; opacity: 0; }
+.clash-svg {
+  position: fixed; left: 0; top: 0; z-index: 46; overflow: visible; transform-origin: 0 0; pointer-events: none;
+  color: var(--fg); filter: drop-shadow(0 0 10px rgba(242, 201, 76, 0.35));
+}
+.clash-on .topbar .brand .logo { visibility: hidden; }
 .emo-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .emo-btn {
   min-width: 48px; height: 48px; border-radius: 12px; background: var(--card); border: 2px solid var(--line);
@@ -712,9 +734,11 @@ textarea.input { resize: vertical; font: inherit; }
 .game-head { display: flex; align-items: center; gap: 10px; }
 .game-head-icon { font-size: 2.2rem; }
 .practice-btn { margin-top: 10px; }
-.king { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 1.1rem; padding: 6px 0; }
 .record-icon { font-size: 1.3rem; width: 1.6em; text-align: center; }
 .record-val { white-space: nowrap; }
+/* King 👑 = Halter des Hauptrekords */
+.record.king-row { border: 2px solid var(--gold); border-radius: 12px; padding: 10px 10px; }
+.record.king-row .record-val { color: var(--gold); font-size: 1.1rem; }
 
 /* Tutorial */
 .tutorial { display: flex; flex-direction: column; }

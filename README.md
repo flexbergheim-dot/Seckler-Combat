@@ -31,7 +31,8 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - Tabs: Liste `TABS` oben in `js/app.js`
 - Aussehen: `css/style.css` (Farben ganz oben)
 - Eigene Emojis (welches Zeichen durch welches Bild ersetzt wird): Liste `CUSTOM_EMOJIS` in `js/brand.js`
-- Kleines Geheimnis: `eggTap` in `js/app.js` und `public.easter_egg` in `supabase/setup.sql`
+- Kleine Geheimnisse: `js/eggs.js` und `public.easter_egg` in `supabase/setup.sql` (was sie sind, steht
+  absichtlich nirgends)
 - Wie oft eine Bierflasche im Spiel steckt (jetzt etwa jedes 2. Spiel): `v_bottle` in
   `public.respond_challenge`; Bier-Boni: `private.match_bonus`; Texte dazu in `js/rules-data.js` (`EARN_GAME`)
 - Hüpf-Rennen: Eigentor-Chance, Dauer der Störaktionen, Nachwachsen der Fallen: oben in `js/jump-engine.js`
@@ -48,9 +49,11 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - 4 gewinnt: 7×6 Felder, wer anfängt, entscheidet der Zufall.
 - Schiffe versenken: 8×8 Felder, Flotte 4-3-3-2-2, 1 Feld Abstand, Treffer = nochmal schießen,
   60 Sekunden zum Setzen (danach setzt die App den Rest zufällig).
-- Quiz-Duell: 7 Fragen, beide gleichzeitig, je 15 Sekunden, 4 Antworten. Mehr richtige Antworten
-  gewinnt, Gleichstand = unentschieden. Vor Frage 1 „Los!“, nach jeder Auflösung „Weiter“: tippen
-  beide, geht es sofort weiter, sonst automatisch nach 7 bzw. 8 Sekunden. Pro Spiel 2× Liebe & Sex,
+- Quiz-Duell: 7 Fragen, beide gleichzeitig, je 30 Sekunden, 4 Antworten. Mehr richtige Antworten
+  gewinnt, Gleichstand = unentschieden. Vor Frage 1 „Los!“ (sonst nach 7 Sekunden). Haben beide
+  geantwortet, bleibt die Frage stehen und die Zeit läuft weiter: Die Lösung kommt, sobald beide
+  „Weiter“ tippen oder die Zeit um ist. Nach jeder Auflösung wieder „Weiter“ (sonst automatisch nach
+  8 Sekunden). Pro Spiel 2× Liebe & Sex,
   2× Körper & Klo und 3 Fragen aus verschiedenen anderen Themen (Peinlich!, Party & Alkohol,
   Umfragen, Essen & Trinken, Kurioses & Rekorde). Die Fragen stehen codiert am Ende von
   `supabase/setup.sql` (Base64-JSON), damit man die Antworten nicht aus Versehen liest.
@@ -61,16 +64,24 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   brüchige Plattformen (halten einen Sprung) und bewegliche Plattformen. Die leuchtenden
   Schatztruhen enthalten Störaktionen gegen den Gegner (Einfrieren 2 s, Tintenklecks 3 s,
   links/rechts vertauscht 4 s, schwer = nur ⅔ so hoch 4 s) oder ein Schild, das die nächste
-  Störaktion abwehrt. Neu: 🌬️ Windstoß (weht den Gegner 3 s zur Seite), 🔦 Licht aus (3 s nur ein
-  Lichtkreis), 💣 Falltür (die nächste Plattform des Gegners bricht weg) und 🚀 Mini-Jetpack (ein
+  Störaktion abwehrt. Neu: 🌬️ Windstoß (weht den Gegner 3 s zur Seite), 🔦 Licht aus (3 s alles
+  schwarz bis auf einen Lichtkreis um die eigene Figur), 💣 Falltür (die nächste Plattform des Gegners bricht weg) und 🚀 Mini-Jetpack (ein
   Stück nach oben, etwa so hoch wie eine Feder). Etwa jede 5. Störaktion ist ein Eigentor und trifft
   einen selbst (das Schild fängt auch das ab). Etwa jede 4. Feder ist eine Falle und bricht, dazu
   gibt es pro Rennen etwa 3 morsche Plattformen, die normal aussehen, aber beim ersten Sprung
   wegbrechen; beides wächst nach 5 Sekunden nach. Beide haben dieselben Fallen an denselben Stellen.
   Wer mehr als einen Fahnen-Abschnitt hinten liegt, bekommt alle 10 Sekunden einen Booster ⚡
-  (3 höhere, schnellere Sprünge). Wer zuerst im Ziel ist, gewinnt; weniger als
-  0,5 Sekunden Abstand = unentschieden; nach 3 Minuten ohne Ziel = unentschieden.
+  (3 höhere, schnellere Sprünge). Wer zuerst im Ziel ist, gewinnt; unentschieden nur bei genau
+  gleicher Zeit auf die Zehntelsekunde (61,3 s und 61,3 s – bei 61,3 s gegen 61,4 s gewinnt der
+  Schnellere); nach 3 Minuten ohne Ziel = unentschieden.
   Im Spielregeln-Tab kann man alleine üben (zählt nicht).
+- Statistiken zählen nur Wertungsspiele (Profil, direkter Vergleich, Rekorde, Dauerbrenner,
+  Season-Rückblick) – keine Freundschaftsspiele und kein Üben. Unter „Letzte Spiele“ stehen
+  Freundschaftsspiele trotzdem, mit dem Hinweis „Freundschaft“.
+- Rekorde (Spielregeln → Spiel): 4 gewinnt = Sieg mit den wenigsten Steinen, Schiffe versenken = Sieg
+  mit den wenigsten Schüssen, Quiz = die meisten richtigen Antworten (bei 7 von 7: wer das öfter
+  geschafft hat, z. B. „7 von 7 · 2×“), Hüpf-Rennen = Bestzeit. Wer den Hauptrekord hält, ist King 👑
+  des Spiels (auch auf der Übersicht im Spielregeln-Tab). Dazu Längste Siegesserie und Dauerbrenner.
 
 ## Seasons
 - Season 0 ist die Beta. Mit dem Start von Season 1 fangen alle bei 0 an (Season-Tabelle, ewige
@@ -84,11 +95,13 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 
 ## Bier und Emojis
 - Bezahlt wird im Shop mit Bier (in der Datenbank heißt es weiter `tokens` / `token_ledger`).
-- 3 Bier Startgeschenk, +1 für je 5 Siege, +1 für je 3 Siege am Stück, +1 für je 10 Niederlagen
+- 3 Bier Willkommensgeschenk (mit Pop-up bei der Anmeldung), +1 für je 5 Siege, +1 für je 3 Siege am Stück, +1 für je 10 Niederlagen
   (nur Wertungsspiele), dazu die Season-Plätze.
 - In etwa jedem 2. Spiel steckt eine Bierflasche (+1 Bier, pro Spiel nur eine, auch in
   Freundschaftsspielen, beim Üben nicht): 4 gewinnt sichtbar in der oberen Hälfte (wessen Stein dort
-  landet), Schiffe versenken versteckt im selben Feld auf beiden Meeren (wer es zuerst beschießt),
+  landet), Schiffe versenken versteckt im selben Feld auf beiden Meeren, immer auf Wasser und
+  möglichst nicht neben einem Schiff (wer es zuerst beschießt; findet sie keiner, zeigt das Spielfeld
+  am Ende, wo sie lag),
   Quiz eine 🍺-Frage (wer richtig antwortet, bei beiden der Schnellere), Hüpf-Rennen an einer
   kniffligen Stelle der Strecke. Beide sehen ein Pop-up, wer sie hat.
 - Boni: Quiz 7 von 7 +2 · Rekord gebrochen +3 (nur Wertungsspiele, außer Dauerbrenner; der allererste
@@ -101,7 +114,9 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   desto größer; ab 5 Bier mit Emoji-Regen.
 - Im Shop ist jeder Bereich nach Preis sortiert (bei gleichem Preis das ältere zuerst).
 
-## Profil und Ankündigung
+## Kopfzeile, Profil und Ankündigung
+- Säbel oben links: einmal tippen = zur Lobby (in der Lobby nach oben), zweimal schnell = die
+  Sansibar-Säbel springen groß in die Mitte und kreuzen sich. Bier oben rechts: antippen = Shop.
 - Jeder kann Name, Emoji und Farbe jederzeit ändern (Menü → Profil ändern); jeder Name, jedes Emoji
   und jede Farbe gibt es nur einmal. Nach einem Namens- oder Emoji-Wechsel steht einen Tag lang in der
   Lobby, wie man vorher hieß.

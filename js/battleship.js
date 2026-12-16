@@ -1,10 +1,12 @@
 // Schiffe versenken – Spielansicht (Rahmen, Timer usw. kommen aus match.js)
 // 8×8 Felder (0..63, Zeile = Feld / 8), Flotte 4-3-3-2-2, 1 Feld Abstand, Treffer = nochmal.
 import { h, toast, nameTag, ts, beerIcon } from './ui.js';
+import { foundEgg } from './eggs.js';
 
 export const N = 8;
 export const FLEET = [4, 3, 3, 2, 2];
 export const TOTAL = FLEET.reduce((a, b) => a + b, 0);
+const CORNERS = [0, N - 1, N * (N - 1), N * N - 1];
 const SETUP_SECONDS = 60;
 const AUTO_SUBMIT_AT = 3; // Sekunden vor Ablauf wird automatisch fertig gesetzt
 
@@ -220,7 +222,7 @@ export function createView(ctx) {
     bottleEls = null;
     // Bierflasche (in etwa jedem 2. Spiel): versteckt, auf beiden Meeren im selben Feld
     bottleHint = h('p', { class: 'bottle-hint', hidden: true },
-      beerIcon(), ' Eine Bierflasche ist versteckt: Wer ihr Feld zuerst beschießt, bekommt +1 Bier.');
+      beerIcon(), ' Eine Bierflasche liegt versteckt auf freiem Wasser: Wer ihr Feld zuerst beschießt, bekommt +1 Bier.');
     root.append(
       h('div', { class: 'bs-label' }, 'Gegnerisches Meer'),
       h('div', { class: 'bs-target' }, oppGrid, waitEl),
@@ -248,6 +250,7 @@ export function createView(ctx) {
 
     // Gegnerisches Meer: meine Schüsse
     const hits = new Set(listOf(s, 'hits' + me)), miss = new Set(listOf(s, 'miss' + me));
+    if (CORNERS.every((c) => hits.has(c) || miss.has(c))) foundEgg('corners');   // Geheimnis, siehe eggs.js
     const sunkShips = listOf(s, 'sunk' + me);
     const sunk = new Set(sunkShips.flat());
     const water = waterAround(sunkShips);
@@ -265,6 +268,7 @@ export function createView(ctx) {
         return e;
       });
     }
+    // keiner hat sie gefunden: am Ende deutlich zeigen (blinkt kurz), das Ergebnis kommt etwas später
     if (bottleEls) bottleEls.forEach((e) => e.classList.toggle('missed', bt.by == null));
     bottleHint.hidden = !bt || bCell >= 0 || m.status !== 'active' || s.phase !== 'battle';
     oppCells.forEach((b, i) => {
@@ -277,7 +281,7 @@ export function createView(ctx) {
       if (i === oppFlag) cls += ' flag';
       if (last && last.by === me && last.c === i) cls += ' last';
       if (seenBefore && (hits.has(i) || miss.has(i)) && !seenBefore.has(i)) cls += ' fresh';
-      if (i === bCell) cls += ' beer-cell';
+      if (i === bCell) cls += bt.by == null ? ' beer-cell beer-missed' : ' beer-cell';
       if (b.className !== cls) b.className = cls;
     });
     oppGrid.classList.toggle('can-shoot', canShoot(m));
@@ -299,7 +303,7 @@ export function createView(ctx) {
       else if (oMiss.has(i)) cls += ' miss';
       else if (oWater.has(i) && !mine.has(i)) cls += ' water';
       if (last && last.by === op && last.c === i) cls += ' last';
-      if (i === bCell) cls += ' beer-cell';
+      if (i === bCell) cls += bt.by == null ? ' beer-cell beer-missed' : ' beer-cell';
       if (d.className !== cls) d.className = cls;
     });
     if (ps && listOf(s, 'hits' + op).length > listOf(ps, 'hits' + op).length && navigator.vibrate) navigator.vibrate(80);
@@ -352,11 +356,19 @@ export function createView(ctx) {
     if (mode === 'battle') oppGrid.classList.toggle('can-shoot', canShoot(ctx.match));
   }
 
+  // Spiel vorbei, und die Bierflasche hat keiner gefunden (ihr Feld ist jetzt bekannt)
+  const bottleMissed = (m) => {
+    const bt = m.state && m.state.bottle;
+    return m.status === 'finished' && !!bt && typeof bt === 'object' && Number.isInteger(bt.cell) && bt.by == null;
+  };
+
   return {
     reviewable: true,
     isStale: (old, row) => (Number(row.state.seq) || 0) < (Number(old.state.seq) || 0),
     timerTotal: (m) => (m.state.phase === 'setup' ? SETUP_SECONDS : 20),
-    resultDelay: () => 1200,
+    // nicht gefundene Flasche: erst ca. 2 Sekunden auf dem Spielfeld zeigen, dann das Ergebnis
+    resultDelay: (m) => (bottleMissed(m) ? 2200 : 1200),
+    resultInfo: (m) => (bottleMissed(m) ? h('span', {}, beerIcon(), ' Die Bierflasche hat keiner gefunden.') : null),
 
     status(m) {
       const s = m.state, me = meN(), op = oppN();

@@ -123,6 +123,8 @@ export function leftText(ms) {
   return 'unter 1 Min';
 }
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Rennzeit wie „61,3 s“ – auf die Zehntelsekunde gerundet, genau wie der Server beim Vergleich rechnet
+export const raceSecs = (ms) => `${(Math.round(ms / 100) / 10).toFixed(1).replace('.', ',')} s`;
 
 // Bier-Betrag mit Flaschen-Bild dahinter, z. B. „3 [Flasche]“ oder „+2 [Flasche]“ (sign: Plus-Zeichen zeigen)
 export function beerAmount(n, { sign = false, cls = 'beer-amt' } = {}) {

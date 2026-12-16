@@ -22,7 +22,7 @@ export const EARN = [
 export const EARN_GAME = [
   ['beer', 'Bierflasche im Spiel: in etwa jedem 2. Spiel ist eine versteckt – wer sie zuerst erwischt', '+1'],
   ['🧠', 'Quiz: alle 7 Fragen richtig', '+2'],
-  ['🏅', 'Rekord gebrochen: du verbesserst einen Rekord in der Rekordliste (außer Dauerbrenner)', '+3'],
+  ['🏅', 'Rekord gebrochen: du verbesserst den King-Rekord eines Spiels oder die längste Siegesserie', '+3'],
   ['🚢', 'Weiße Weste: Schiffe versenken gewinnen, ohne dass eins deiner Schiffe sinkt', '+2'],
   ['🔴', 'Blitzsieg: 4 gewinnt mit höchstens 6 eigenen Steinen gewinnen', '+1'],
   ['🦘', 'Ohne Absturz: Hüpf-Rennen gewinnen, ohne einmal runterzufallen', '+1'],
@@ -62,7 +62,7 @@ export const RULES = {
       'Treffer = du darfst gleich nochmal schießen. Daneben = dein Gegner ist dran.',
       'Für jeden Schuss hast du 20 Sekunden – sonst schießt die App zufällig für dich.',
       'Wer zuerst alle Schiffe des Gegners versenkt, gewinnt.',
-      'In etwa jedem 2. Spiel ist eine Bierflasche versteckt – auf beiden Meeren im selben Feld. Wer dieses Feld zuerst beschießt, bekommt +1 Bier. Es ist ein ganz normaler Schuss.',
+      'In etwa jedem 2. Spiel ist eine Bierflasche versteckt – auf beiden Meeren im selben Feld und immer auf Wasser: nie auf einem Schiff und fast immer auch nicht direkt daneben, damit ihr beide sie erreichen könnt. Wer dieses Feld zuerst beschießt, bekommt +1 Bier. Es ist ein ganz normaler Schuss. Findet sie keiner, wird sie am Ende gezeigt.',
       'Weiße Weste: Gewinnst du, ohne dass eins deiner Schiffe versenkt wurde, gibt es +2 Bier extra.',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Schüsse`] },
@@ -76,20 +76,20 @@ export const RULES = {
   quiz: {
     rules: [
       '7 Fragen mit je 4 Antworten. Ihr bekommt beide gleichzeitig dieselbe Frage.',
-      'Für jede Frage habt ihr 15 Sekunden. Keine Antwort zählt als falsch.',
-      'Nach jeder Frage seht ihr die Lösung, was der andere getippt hat, und eine kurze Erklärung.',
-      'Tippt ihr beide auf „Weiter“, kommt sofort die nächste Frage (sonst nach 8 Sekunden). Vor der ersten Frage startet „Los!“ das Quiz.',
+      'Für jede Frage habt ihr 30 Sekunden. Keine Antwort zählt als falsch.',
+      'Haben beide geantwortet, bleibt die Frage stehen und die Zeit läuft weiter – so könnt ihr sie in Ruhe nochmal lesen. Tippt ihr beide auf „Weiter“, kommt sofort die Auflösung, sonst wenn die Zeit um ist.',
+      'In der Auflösung seht ihr die Lösung, was der andere getippt hat, und eine kurze Erklärung. Tippt ihr beide auf „Weiter“, kommt sofort die nächste Frage (sonst nach 8 Sekunden). Vor der ersten Frage startet „Los!“ das Quiz.',
       'Jede richtige Antwort gibt einen Punkt. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.',
       'Themen pro Spiel: 2 × Liebe & Sex, 2 × Körper & Klo und 3 Fragen aus den anderen Themen.',
       'In etwa jedem 2. Spiel ist eine der Fragen eine Bierflaschen-Frage: Wer sie richtig beantwortet, bekommt +1 Bier – habt ihr beide recht, der Schnellere.',
       'Alle 7 Fragen richtig: +2 Bier extra.',
     ],
-    records: { best: ['🧠', 'Meiste richtige Antworten', (v) => `${v} von 7`] },
+    records: { best: ['🧠', 'Meiste richtige Antworten', (v, times) => `${v} von 7${v >= 7 && times > 1 ? ` · ${times}×` : ''}`] },
     tutorial: [
-      { art: 'qzSame', title: 'Gleiche Frage, gleiche Zeit', text: 'Ihr bekommt beide gleichzeitig dieselbe Frage mit 4 Antworten und habt 15 Sekunden Zeit.' },
+      { art: 'qzSame', title: 'Gleiche Frage, gleiche Zeit', text: 'Ihr bekommt beide gleichzeitig dieselbe Frage mit 4 Antworten und habt 30 Sekunden Zeit.' },
       { art: 'qzPick', title: 'Antworten', text: 'Tippe auf deine Antwort. Danach siehst du die Lösung und was dein Gegner getippt hat.' },
       { art: 'qzScore', title: 'Punkte sammeln', text: 'Jede richtige Antwort gibt einen Punkt. Nach 7 Fragen gewinnt, wer mehr richtig hat.' },
-      { art: 'qzNext', title: 'Schneller weiter', text: 'Tippt ihr beide auf „Weiter“, kommt sofort die nächste Frage. Vor der ersten Frage startet „Los!“ das Quiz.' },
+      { art: 'qzNext', title: 'Weiter, wenn ihr so weit seid', text: 'Haben beide geantwortet, bleibt die Frage stehen, bis ihr beide „Weiter“ tippt – dann kommt die Lösung. Danach bringt euch „Weiter“ von beiden sofort zur nächsten Frage.' },
     ],
   },
   jump: {
@@ -104,10 +104,10 @@ export const RULES = {
       '5 Fahnen teilen die Strecke. Fällst du runter, geht es an der letzten Fahne weiter.',
       'Wer weit hinten liegt, bekommt alle 10 Sekunden einen ⚡ Booster: 3 höhere, schnellere Sprünge.',
       'In etwa jedem 2. Rennen schwebt irgendwo an einer schwer erreichbaren Stelle eine Bierflasche: Wer sie zuerst berührt, bekommt +1 Bier – beim anderen ist sie dann weg.',
-      'Wer zuerst im Ziel ist, gewinnt. Weniger als eine halbe Sekunde Abstand ist unentschieden – nach 3 Minuten ohne Ziel auch.',
+      'Wer zuerst im Ziel ist, gewinnt. Unentschieden ist es nur bei exakt gleicher Zeit auf die Zehntelsekunde (z. B. 61,3 s und 61,3 s – bei 61,3 s gegen 61,4 s gewinnt der Schnellere) oder wenn nach 3 Minuten keiner im Ziel ist.',
       'Ohne Absturz: Gewinnst du, ohne einmal runterzufallen, gibt es +1 Bier extra.',
     ],
-    records: { fast: ['⚡', 'Bestzeit', (v) => `${(v / 1000).toFixed(1).replace('.', ',')} s`] },
+    records: { fast: ['⚡', 'Bestzeit', (v) => `${(Math.round(v / 100) / 10).toFixed(1).replace('.', ',')} s`] },
     practice: true,
     tutorial: [
       { art: 'jpSteer', title: 'Lenken', text: 'Halte die linke oder rechte Hälfte gedrückt, um zu lenken. Gesprungen wird von allein.' },
@@ -118,6 +118,7 @@ export const RULES = {
   },
 };
 
+// records: der Hauptrekord des Spiels – wer ihn hält, ist dort King 👑. [Symbol, Name, Wert als Text (Wert, wie oft)]
 // Rekorde, die es bei jedem Spiel gibt
 export const COMMON_RECORDS = {
   streak: ['🔥', 'Längste Siegesserie', (v) => `${v} ${Number(v) === 1 ? 'Sieg' : 'Siege'}`],

@@ -3,7 +3,7 @@ import { COLORS, GAMES, CHALLENGE_SECONDS } from './config.js';
 import { h, add, toast, modal, closeAllModals, nameTag, logo, errorText, ts, hasCrown, crownHolder, leftText, beerIcon } from './ui.js';
 import {
   S, sb, rpc, on, loadPlayers, playersAge, livePlayers, loadStatus, loadSeasons, loadAnnouncement, loadRenames,
-  loadShop, seasonByNum, lastSeason, setTokens,
+  loadShop, seasonByNum, lastSeason,
 } from './core.js';
 import { openGame } from './match.js';
 import { openInvite } from './invite.js';
@@ -12,7 +12,8 @@ import { renderProfile, changePin, editProfile } from './profile.js';
 import { renderRules, renderGamePage, maybeTutorial } from './rules.js';
 import { renderShop } from './shop.js';
 import { renderAdmin } from './admin.js';
-import { emojiRow, showReaction, emojiRain } from './emojis.js';
+import { emojiRow, showReaction, emojiRain, beerRain, sabreClash } from './emojis.js';
+import { foundEgg } from './eggs.js';
 import { LOCKUP_SVG, WORDMARK_SVG, installBrand } from './brand.js';
 
 // für ältere Teile, die noch hier importieren
@@ -225,7 +226,7 @@ async function showRegister() {
       // Siegerehrungen und Season-Starts von vorher nicht nachträglich zeigen
       try { localStorage.setItem('sc_joined', String(Date.now())); } catch { /* egal */ }
       enterApp();
-      toast(['Willkommen bei Seckler Combat! Du hast 3 Bier Startgeschenk ', beerIcon()], 4000);
+      welcomeGift();
     } catch (e) {
       err.textContent = errorText(e);
       btn.disabled = false;
@@ -247,6 +248,18 @@ async function showRegister() {
     err, btn,
     h('p', { class: 'hint center' }, 'Merk dir deine PIN gut. Vergessen? Dann hilft der Admin.'),
   ));
+}
+
+// Nach der Registrierung: Begrüßung mit dem Startgeschenk (3 Bier)
+function welcomeGift() {
+  const close = modal(h('div', { class: 'welcome-pop center' },
+    h('p', { class: 'announce-pop-icon' }, '🎉'),
+    h('h2', { class: 'welcome-title' }, 'Herzlich willkommen bei Seckler Combat!'),
+    h('p', { class: 'welcome-gift' }, 'Als Willkommensgeschenk bekommst du ', h('b', { class: 'nowrap' }, '3 Bier\u00a0', beerIcon()), '.'),
+    h('p', {}, 'Mit Bier kaufst du dir im Shop neue Emojis. Durch Spielen verdienst du mehr – wie genau, steht unter Spielregeln.'),
+    h('button', { class: 'btn', onclick: () => close() }, 'Los geht’s')),
+  { dismissable: false, onClose: () => refreshStatus() });   // danach z. B. eine Ankündigung zeigen
+  if (navigator.vibrate) navigator.vibrate(60);
 }
 
 // ---------------------------------------------------------------------
@@ -289,6 +302,7 @@ export async function refreshStatus() {
     if ((annChanged || renChanged) && lobbyVisible()) renderMain();
     // erst Siegerehrung / Season-Start, danach die Ankündigung als Pop-up
     if (!(await checkSeasonEvents())) showAnnouncement();
+    nightOwl();
   } catch (e) {
     // Anmeldung gilt nicht mehr (PIN woanders geändert oder vom Admin zurückgesetzt): zurück zum Start
     if (/not_logged_in/.test(String(e && e.message)) && !S.inMatch) {
@@ -325,32 +339,65 @@ export function renderMain() {
 
 function topbar() {
   return h('header', { class: 'topbar' },
-    h('button', { class: 'brand', type: 'button', 'aria-label': 'Seckler Combat', onclick: eggTap },
+    h('button', { class: 'brand', type: 'button', 'aria-label': 'Seckler Combat – zur Lobby', onclick: logoTap },
       logo('logo small'), h('span', { class: 'wordmark', html: WORDMARK_SVG })),
-    h('button', { class: 'token-pill', type: 'button', onclick: () => goTab('shop'), 'aria-label': 'Dein Bier' },
-      beerIcon(), h('b', { class: 'token-num' }, S.tokens ?? '–')),
+    tokenPill(),
     h('button', { class: 'me-btn', type: 'button', onclick: openMenu, 'aria-label': 'Menü' },
       S.me.emoji, hasCrown(S.me.id) ? h('span', { class: 'me-crown' }, '👑') : null));
 }
 
-// Kleines Geheimnis: 5× schnell auf das Logo oben links tippen → Säbel-Regen (nur auf dem eigenen Handy).
-// Beim ersten Mal gibt es 1 Bier (einmal in der Beta und einmal ab Season 1), den Regen gibt es immer.
-const EGG = { taps: 5, ms: 2500 };
-let eggTimes = [];
-async function eggTap() {
+// Säbel oben links: einmal tippen = zur Lobby (bzw. nach oben), zweimal schnell = die Säbel springen groß heraus.
+// Und ganz schnell noch öfter … (Geheimnis, siehe eggs.js)
+const LOGO = { double: 400, taps: 5, ms: 2500 };
+let logoTimes = [];
+function logoTap() {
   const now = Date.now();
-  eggTimes = eggTimes.filter((t) => now - t < EGG.ms).concat(now);
-  if (eggTimes.length < EGG.taps) return;
-  eggTimes = [];
-  emojiRain('⚔️', 4);
-  if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
-  try {
-    const r = await rpc('easter_egg', { p_token: S.token });
-    if (r && r.found) {
-      setTokens(r.tokens);
-      toast(['🥚 Easter Egg gefunden! +1 Bier ', beerIcon()]);
-    }
-  } catch (e) { /* der Regen klappt auch ohne Verbindung */ }
+  const prev = logoTimes[logoTimes.length - 1];
+  logoTimes = logoTimes.filter((t) => now - t < LOGO.ms).concat(now);
+  if (S.tab !== 'lobby' || S.pages.length) goTab('lobby');
+  else if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (logoTimes.length >= LOGO.taps) {
+    logoTimes = [];
+    emojiRain('⚔️', 4);
+    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    foundEgg('logo');
+  } else if (prev && now - prev < LOGO.double) {
+    sabreClash();
+  }
+}
+
+// Bier oben rechts: antippen = Shop. Lange drücken … (Geheimnis)
+const HOLD_MS = 1200;
+function tokenPill() {
+  let timer = null;
+  let held = false;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  return h('button', {
+    class: 'token-pill', type: 'button', 'aria-label': 'Dein Bier',
+    onclick: () => { if (held) { held = false; return; } goTab('shop'); },
+    onpointerdown: () => {
+      held = false;
+      stop();
+      timer = setTimeout(() => {
+        timer = null;
+        held = true;
+        beerRain();
+        if (navigator.vibrate) navigator.vibrate([30, 50, 30, 50, 60]);
+        foundEgg('prost');
+      }, HOLD_MS);
+    },
+    onpointerup: stop, onpointercancel: stop, onpointerleave: stop,
+    oncontextmenu: (e) => e.preventDefault(),
+  }, beerIcon(), h('b', { class: 'token-num' }, S.tokens ?? '–'));
+}
+
+// Wer kurz nach Mitternacht (deutsche Zeit) in der App ist … (Geheimnis)
+async function nightOwl() {
+  if (S.inMatch || S.practice) return;
+  const hm = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(new Date(Date.now() + S.timeOffset));
+  if (!/^00:[0-2]\d$/.test(hm)) return;
+  if (await foundEgg('owl')) emojiRain('🦉', 4);
 }
 
 function updateMyCrown() {
