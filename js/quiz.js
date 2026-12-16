@@ -1,5 +1,7 @@
 // Quiz-Duell – Spielansicht (Rahmen, Timer usw. kommen aus match.js)
 // Ablauf (vom Server gesteuert): Countdown → 7× (Frage 15 s → Auflösung 8 s) → Ergebnis.
+// Countdown und Auflösung lassen sich abkürzen: Tippen beide auf „Los!“ bzw. „Weiter“,
+// geht es sofort weiter (Server-Funktion quiz_go).
 import { h, nameTag, ts } from './ui.js';
 
 const CATS = {
@@ -25,6 +27,7 @@ export function createView(ctx) {
   let lastPoke = 0;
   const scoreEls = {};  // Punktestand neben den Namen oben
   const picks = new Map();
+  const goSent = new Set(); // „Los!“/„Weiter“ schon getippt (für 'intro:-1', 'reveal:3' …)
 
   const meN = () => (ctx.match.p1 === ctx.me.id ? 1 : 2);
   const oppN = () => 3 - meN();
@@ -63,17 +66,55 @@ export function createView(ctx) {
     ctx.rerender();
   }
 
+  // „Los!“ (vor Frage 1) bzw. „Weiter“ (nach der Auflösung)
+  const goKey = (s) => `${s.phase}:${Number(s.qi)}`;
+  const iAmReady = (s) => !!s['go' + meN()] || goSent.has(goKey(s));
+
+  async function go() {
+    const m = ctx.match;
+    if (!m || m.status !== 'active' || sending) return;
+    const s = m.state;
+    if (s.phase !== 'intro' && s.phase !== 'reveal') return;
+    if (iAmReady(s)) return;
+    const k = goKey(s);
+    goSent.add(k);
+    ctx.rerender();
+    const res = await ctx.call('quiz_go', { p_qi: Number(s.qi) });
+    if (!res) { goSent.delete(k); ctx.rerender(); }
+  }
+
+  function goButtons() {
+    return {
+      go: h('button', { class: 'btn qz-go', onclick: go }),
+      ready: h('div', { class: 'qz-ready' }),
+    };
+  }
+
+  function updateGo(s) {
+    const opp = ctx.opponent;
+    const mine = iAmReady(s), theirs = !!s['go' + oppN()];
+    const lastQ = s.phase === 'reveal' && Number(s.qi) + 1 >= (Number(s.total) || 7);
+    els.go.hidden = false;
+    els.go.disabled = mine;
+    els.go.textContent = mine ? '✓ Bereit' : s.phase === 'intro' ? 'Los!' : lastQ ? 'Zum Ergebnis' : 'Weiter';
+    els.ready.innerHTML = '';
+    if (theirs) els.ready.append(nameTag(opp), h('span', { class: 'ok' }, ' ist bereit ✓'));
+    else if (mine) els.ready.append(h('span', { class: 'muted' }, 'Warte auf '), nameTag(opp), h('span', { class: 'muted' }, ' …'));
+  }
+
   // ---------- Aufbau der einzelnen Ansichten ----------
   function buildIntro(s) {
     key = 'intro';
     root.innerHTML = '';
-    els = { num: h('div', { class: 'qz-bignum' }) };
+    els = { num: h('div', { class: 'qz-bignum' }), ...goButtons() };
     root.append(h('div', { class: 'qz-intro' },
       h('div', { class: 'qz-icon' }, '❓'),
       h('h3', {}, 'Quiz-Duell'),
       h('p', {}, `${Number(s.total) || 7} Fragen · je ${SECONDS.question} Sekunden`),
       h('p', { class: 'muted' }, 'Ihr bekommt beide gleichzeitig dieselbe Frage. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.'),
-      els.num));
+      els.num,
+      h('p', { class: 'muted small' }, 'Tippt ihr beide auf „Los!“, geht es sofort los.'),
+      els.go, els.ready));
   }
 
   function buildQuestion(s) {
@@ -95,6 +136,7 @@ export function createView(ctx) {
       info: h('div', { class: 'qz-info' }),
       fact: h('div', { class: 'qz-fact', hidden: true }),
       next: h('div', { class: 'qz-next muted' }),
+      ...goButtons(),
     };
     root.append(
       h('div', { class: 'qz-top' }, h('div', { class: 'qz-progress' }, els.count, els.dots), els.secs),
@@ -102,7 +144,7 @@ export function createView(ctx) {
         h('div', { class: 'qz-cat' }, `${icon} ${label}`),
         h('div', { class: 'qz-q' }, s.q || ''),
         h('div', { class: 'qz-answers' }, answers)),
-      els.info, els.fact, els.next);
+      els.info, els.fact, els.go, els.ready, els.next);
   }
 
   function updateQuestion(s) {
@@ -135,6 +177,8 @@ export function createView(ctx) {
       els.fact.hidden = true;
       els.next.textContent = '';
       els.secs.hidden = false;
+      els.go.hidden = true;
+      els.ready.innerHTML = '';
       return;
     }
 
@@ -153,6 +197,7 @@ export function createView(ctx) {
     els.fact.hidden = !e.fact;
     els.fact.textContent = e.fact ? '💡 ' + e.fact : '';
     els.secs.hidden = true;
+    updateGo(s);
   }
 
   function buildEnd(s) {
@@ -227,6 +272,7 @@ export function createView(ctx) {
       }
       if (s.phase === 'intro') {
         if (key !== 'intro') buildIntro(s);
+        updateGo(s);
         return;
       }
       if (s.phase === 'question' || s.phase === 'reveal') {
@@ -249,13 +295,14 @@ export function createView(ctx) {
           els.secs.classList.toggle('low', left < 6);
         } else if (s.phase === 'reveal') {
           const lastQ = Number(s.qi) + 1 >= (Number(s.total) || 7);
-          els.next.textContent = lastQ ? 'Gleich kommt das Ergebnis …'
-            : left >= 1 ? `Nächste Frage in ${Math.ceil(left)} s` : 'Nächste Frage kommt …';
+          els.next.textContent = left < 1 ? (lastQ ? 'Gleich kommt das Ergebnis …' : 'Nächste Frage kommt …')
+            : `${lastQ ? 'Ergebnis' : 'Nächste Frage'} automatisch in ${Math.ceil(left)} s`;
         }
       }
       // Der Server schaltet beim nächsten Herzschlag weiter: kurz nach Ablauf anstupsen.
       // Beim Warten auf den Gegner öfter nachfragen (falls Live-Updates nicht ankommen).
-      const waiting = s.phase === 'question' && s['done' + meN()] && !s['done' + oppN()];
+      const waiting = (s.phase === 'question' && s['done' + meN()] && !s['done' + oppN()])
+        || ((s.phase === 'intro' || s.phase === 'reveal') && iAmReady(s) && !s['go' + oppN()]);
       if ((now > dl + 1300 || waiting) && Date.now() - lastPoke > (waiting ? 2000 : 1500)) {
         lastPoke = Date.now();
         ctx.refresh();

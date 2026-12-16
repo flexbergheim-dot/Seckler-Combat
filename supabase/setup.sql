@@ -1,5 +1,6 @@
 -- =====================================================================
--- Seckler Combat – Datenbank (Login, Lobby, Tabelle, 4 gewinnt, Schiffe versenken, Quiz-Duell, Hüpf-Rennen)
+-- Seckler Combat – Datenbank (Login, Lobby, Tabelle, 4 gewinnt, Schiffe versenken, Quiz-Duell, Hüpf-Rennen,
+-- Seasons, Tokens, Emoji-Shop, Admin)
 -- Komplett in den Supabase "SQL Editor" einfügen und auf "Run" drücken.
 -- Darf beliebig oft ausgeführt werden (Updates einfach erneut ausführen).
 -- =====================================================================
@@ -18,11 +19,17 @@ create table if not exists public.players (
   emoji      text not null,
   color      text not null,
   is_admin   boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  deleted_at timestamptz                 -- vom Admin gelöscht (die Spiele gegen ihn bleiben)
 );
-create unique index if not exists players_name_uq  on public.players (lower(name));
-create unique index if not exists players_emoji_uq on public.players (emoji);
-create unique index if not exists players_color_uq on public.players (color);
+alter table public.players add column if not exists deleted_at timestamptz;
+-- Name, Emoji und Farbe sind nur unter den aktiven Spielern eindeutig (gelöschte geben sie frei)
+drop index if exists public.players_name_uq;
+drop index if exists public.players_emoji_uq;
+drop index if exists public.players_color_uq;
+create unique index if not exists players_name_live_uq  on public.players (lower(name)) where deleted_at is null;
+create unique index if not exists players_emoji_live_uq on public.players (emoji)       where deleted_at is null;
+create unique index if not exists players_color_live_uq on public.players (color)       where deleted_at is null;
 
 create table if not exists private.player_secrets (
   player_id       uuid primary key references public.players(id) on delete cascade,
@@ -57,6 +64,11 @@ create table if not exists public.matches (
 );
 create index if not exists matches_p1_idx on public.matches (p1, status);
 create index if not exists matches_p2_idx on public.matches (p2, status);
+-- season: in welcher Season das Spiel beendet wurde (leer = Pause zwischen zwei Seasons)
+-- stats:  Kennzahlen für die Rekorde (Züge, Schüsse, richtige Antworten, Zielzeit)
+alter table public.matches add column if not exists season int;
+alter table public.matches add column if not exists stats jsonb;
+create index if not exists matches_finished_idx on public.matches (status, finished_at);
 
 create table if not exists public.challenges (
   id          uuid primary key default gen_random_uuid(),
@@ -68,6 +80,9 @@ create table if not exists public.challenges (
   match_id    uuid references public.matches(id) on delete set null,
   created_at  timestamptz not null default now()
 );
+-- Emoji, das mit der Einladung mitgeschickt wird
+alter table public.challenges add column if not exists emoji text;
+alter table public.challenges add column if not exists emoji_tier int;
 
 -- Schiffe versenken: die Flotten sind geheim (von außen nicht lesbar)
 create table if not exists private.bs_fleets (
@@ -103,6 +118,84 @@ create table if not exists private.quiz_seen (
   primary key (player_id, question_id)
 );
 
+-- Seasons: Nr. 0 ist die Beta. Eine Season läuft von starts_at bis ends_at (Mitternacht nach dem
+-- gewählten Enddatum); danach wird sie abgeschlossen (closed_at): Pokale, Krone, Sieger-Emoji, Rückblick.
+create table if not exists public.seasons (
+  num        int primary key,
+  name       text not null,
+  motto      text not null default '',
+  color      text,                       -- Akzentfarbe der Season
+  starts_at  timestamptz not null default now(),
+  ends_at    timestamptz,                -- leer = offenes Ende (Beta)
+  closed_at  timestamptz,
+  trophies   boolean not null default true,  -- Beta: keine Pokale
+  prize_item int,                        -- Sieger-Emoji (shop_items.id)
+  champion   uuid references public.players(id) on delete set null,
+  recap      jsonb                       -- Season-Rückblick
+);
+
+-- Pokale (Platz 1–3, gleiche Punkte = gleicher Platz)
+create table if not exists public.trophies (
+  season    int not null references public.seasons(num) on delete cascade,
+  player_id uuid not null references public.players(id) on delete cascade,
+  place     int not null,
+  points    int not null default 0,
+  primary key (season, player_id)
+);
+
+-- Emoji-Shop. kind: 'shop' = immer kaufbar (ab Season 1), 'season' = nur in dieser Season,
+-- 'prize' = Sieger-Emoji (nicht kaufbar). active = false: aus dem Shop genommen (wer es hat, behält es).
+create table if not exists public.shop_items (
+  id         serial primary key,
+  emoji      text not null,
+  price      int not null default 1 check (price >= 0 and price <= 999),
+  kind       text not null default 'shop' check (kind in ('shop', 'season', 'prize')),
+  season     int,
+  active     boolean not null default true,
+  sort       int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.owned_emojis (
+  player_id   uuid not null references public.players(id) on delete cascade,
+  item_id     int not null references public.shop_items(id) on delete cascade,
+  acquired_at timestamptz not null default now(),
+  primary key (player_id, item_id)
+);
+
+-- Token-Konto: jede Gutschrift/Ausgabe eine Zeile; Kontostand = Summe.
+-- kind: starter, wins (je 5 Siege), streak (je 3 Siege am Stück), losses (je 10 Niederlagen),
+--       place (Season-Platz 1–3), buy (Emoji gekauft), reset (Neustart mit Season 1)
+create table if not exists public.token_ledger (
+  id         bigserial primary key,
+  player_id  uuid not null references public.players(id) on delete cascade,
+  amount     int not null,
+  kind       text not null,
+  ref        text not null,
+  created_at timestamptz not null default now(),
+  unique (player_id, kind, ref)
+);
+
+-- Ankündigung des Admins (Banner in der Lobby)
+create table if not exists public.announcements (
+  id         serial primary key,
+  text       text not null,
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- Emojis, die im Spiel oder auf dem Ergebnis-Bildschirm geschickt wurden
+create table if not exists public.reactions (
+  id         bigserial primary key,
+  match_id   uuid not null references public.matches(id) on delete cascade,
+  player_id  uuid not null references public.players(id) on delete cascade,
+  emoji      text not null,
+  tier       int not null default 1,     -- 1–4: je teurer, desto größer (ab 3 mit Emoji-Regen)
+  phase      text not null default 'game' check (phase in ('game', 'result')),
+  created_at timestamptz not null default now()
+);
+create index if not exists reactions_match_idx on public.reactions (match_id, id);
+
 -- ---------------------------------------------------------------------
 -- Zugriffsrechte: Lesen ja, Schreiben nur über die Funktionen unten
 -- ---------------------------------------------------------------------
@@ -115,6 +208,13 @@ alter table private.bs_fleets      enable row level security;
 alter table private.quiz_questions enable row level security;
 alter table private.quiz_rounds    enable row level security;
 alter table private.quiz_seen      enable row level security;
+alter table public.seasons       enable row level security;
+alter table public.trophies      enable row level security;
+alter table public.shop_items    enable row level security;
+alter table public.owned_emojis  enable row level security;
+alter table public.token_ledger  enable row level security;
+alter table public.announcements enable row level security;
+alter table public.reactions     enable row level security;
 
 drop policy if exists "read players" on public.players;
 create policy "read players" on public.players for select using (true);
@@ -122,8 +222,22 @@ drop policy if exists "read matches" on public.matches;
 create policy "read matches" on public.matches for select using (true);
 drop policy if exists "read challenges" on public.challenges;
 create policy "read challenges" on public.challenges for select using (true);
+drop policy if exists "read seasons" on public.seasons;
+create policy "read seasons" on public.seasons for select using (true);
+drop policy if exists "read trophies" on public.trophies;
+create policy "read trophies" on public.trophies for select using (true);
+drop policy if exists "read shop" on public.shop_items;
+create policy "read shop" on public.shop_items for select using (true);
+drop policy if exists "read owned" on public.owned_emojis;
+create policy "read owned" on public.owned_emojis for select using (true);
+drop policy if exists "read tokens" on public.token_ledger;
+create policy "read tokens" on public.token_ledger for select using (true);
+drop policy if exists "read announcements" on public.announcements;
+create policy "read announcements" on public.announcements for select using (true);
+drop policy if exists "read reactions" on public.reactions;
+create policy "read reactions" on public.reactions for select using (true);
 
--- Ewige Tabelle (nur gewertete, beendete Spiele)
+-- Ewige Tabelle (nur gewertete, beendete Spiele seit dem Start von Season 1 – vorher alles aus der Beta)
 create or replace view public.leaderboard with (security_invoker = on) as
 select p.id, p.name, p.emoji, p.color,
        count(m.id)                                                  as games,
@@ -135,9 +249,101 @@ select p.id, p.name, p.emoji, p.color,
 from public.players p
 left join public.matches m
   on m.status = 'finished' and m.ranked and (m.p1 = p.id or m.p2 = p.id)
+ and m.finished_at >= coalesce((select s.starts_at from public.seasons s where s.num = 1), '-infinity'::timestamptz)
+where p.deleted_at is null
 group by p.id;
 
-grant select on public.leaderboard, public.players, public.matches, public.challenges to anon, authenticated;
+-- Tabelle je Season (alle aktiven Spieler, auch ohne Spiel)
+create or replace view public.season_board with (security_invoker = on) as
+select s.num as season, p.id, p.name, p.emoji, p.color,
+       count(m.id)                                                  as games,
+       count(m.id) filter (where m.winner = p.id)                   as wins,
+       count(m.id) filter (where m.is_draw)                         as draws,
+       count(m.id) filter (where m.winner is not null and m.winner <> p.id) as losses,
+       3 * count(m.id) filter (where m.winner = p.id)
+         + count(m.id) filter (where m.is_draw)                     as points
+from public.seasons s
+cross join public.players p
+left join public.matches m
+  on m.status = 'finished' and m.ranked and m.season = s.num and (m.p1 = p.id or m.p2 = p.id)
+where p.deleted_at is null
+group by s.num, p.id;
+
+-- Je Spieler und Spiel (seit Season 1 bzw. ganze Beta): Wertung + alle Spiele (plays, auch Freundschaft)
+create or replace view public.game_board with (security_invoker = on) as
+select x.pid as id, m.game,
+       count(*) filter (where m.ranked)                                        as games,
+       count(*) filter (where m.ranked and m.winner = x.pid)                   as wins,
+       count(*) filter (where m.ranked and m.is_draw)                          as draws,
+       count(*) filter (where m.ranked and m.winner is not null and m.winner <> x.pid) as losses,
+       3 * count(*) filter (where m.ranked and m.winner = x.pid)
+         + count(*) filter (where m.ranked and m.is_draw)                      as points,
+       count(*)                                                                as plays
+from public.matches m
+cross join lateral (values (m.p1), (m.p2)) as x(pid)
+join public.players p on p.id = x.pid and p.deleted_at is null
+where m.status = 'finished'
+  and m.finished_at >= coalesce((select s.starts_at from public.seasons s where s.num = 1), '-infinity'::timestamptz)
+group by x.pid, m.game;
+
+-- Rekorde je Spiel (seit Season 1 bzw. ganze Beta, nur Wertungsspiele; Dauerbrenner zählt alle Spiele):
+--   fast   4 gewinnt: wenigste Züge bei einem echten Sieg · Schiffe versenken: wenigste Schüsse bei einem echten Sieg
+--          · Hüpf-Rennen: schnellste Zielzeit (ms)
+--   best   Quiz: meiste richtige Antworten in einem Spiel
+--   streak längste Siegesserie in diesem Spiel
+--   plays  Dauerbrenner: die meisten Spiele
+-- Bei Gleichstand zählt, wer es zuerst geschafft hat.
+create or replace view public.game_records with (security_invoker = on) as
+with pm as (
+  select m.id, m.game, m.finished_at, m.ranked, m.end_reason, x.pid,
+         coalesce(m.winner = x.pid, false) as won,
+         case m.game when 'connect4'   then (m.stats->>('moves' || x.n))::numeric
+                     when 'battleship' then (m.stats->>('shots' || x.n))::numeric
+                     when 'quiz'       then (m.stats->>('score' || x.n))::numeric
+                     when 'jump'       then (m.stats->>('ms' || x.n))::numeric end as v
+    from public.matches m
+    cross join lateral (values (1, m.p1), (2, m.p2)) as x(n, pid)
+    join public.players p on p.id = x.pid and p.deleted_at is null
+   where m.status = 'finished'
+     and m.finished_at >= coalesce((select s.starts_at from public.seasons s where s.num = 1), '-infinity'::timestamptz)
+), fast as (
+  select distinct on (game) game, 'fast'::text as kind, pid, v as value, finished_at as at
+    from pm
+   where ranked and v is not null and game <> 'quiz'
+     and ((won and end_reason = 'win') or game = 'jump')   -- Aufgeben/Weggehen zählt nicht als schneller Sieg
+   order by game, v asc, finished_at asc
+), best as (
+  select distinct on (game) game, 'best'::text as kind, pid, v as value, finished_at as at
+    from pm
+   where ranked and v is not null and game = 'quiz'
+   order by game, v desc, finished_at asc
+), gi as (
+  select game, pid, won, finished_at,
+         row_number() over (partition by game, pid order by finished_at, id)
+       - row_number() over (partition by game, pid, won order by finished_at, id) as grp
+    from pm where ranked
+), runs as (
+  select game, pid, count(*) as len, max(finished_at) as at from gi where won group by game, pid, grp
+), streak as (
+  select distinct on (game) game, 'streak'::text as kind, pid, len::numeric as value, at
+    from runs order by game, len desc, at asc
+), pc as (
+  select game, pid, count(*) as n, max(finished_at) as at from pm group by game, pid
+), plays as (
+  select distinct on (game) game, 'plays'::text as kind, pid, n::numeric as value, at
+    from pc order by game, n desc, at asc
+)
+select * from fast union all select * from best union all select * from streak union all select * from plays;
+
+-- Token-Kontostand je Spieler
+create or replace view public.token_balances with (security_invoker = on) as
+select player_id, sum(amount)::int as balance from public.token_ledger group by player_id;
+
+grant select on public.leaderboard, public.players, public.matches, public.challenges,
+                public.season_board, public.game_board, public.game_records, public.token_balances,
+                public.seasons, public.trophies, public.shop_items, public.owned_emojis, public.token_ledger,
+                public.announcements, public.reactions
+  to anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- Hilfsfunktionen (nicht von außen aufrufbar)
@@ -209,9 +415,226 @@ begin
   end if;
   update matches
      set status = 'finished', winner = p_winner, is_draw = p_draw, end_reason = p_reason,
-         finished_at = now(), turn = null, turn_deadline = null, state = m.state
+         finished_at = now(), turn = null, turn_deadline = null, state = m.state,
+         season = private.current_season(), stats = private.match_stats(m.game, m.state)
    where id = p_match;
+  -- Tokens für Meilensteine (5 Siege, 3 Siege am Stück, 10 Niederlagen)
+  if m.ranked then
+    perform private.sync_tokens(m.p1);
+    perform private.sync_tokens(m.p2);
+  end if;
 end $$;
+
+-- Kennzahlen eines beendeten Spiels für die Rekorde
+create or replace function private.match_stats(p_game text, st jsonb)
+returns jsonb language sql immutable as $$
+  select case p_game
+    when 'connect4' then jsonb_build_object(
+      'moves1', (select count(*) from jsonb_array_elements_text(coalesce(st->'board', '[]'::jsonb)) as e(v) where e.v = '1'),
+      'moves2', (select count(*) from jsonb_array_elements_text(coalesce(st->'board', '[]'::jsonb)) as e(v) where e.v = '2'))
+    when 'battleship' then jsonb_build_object(
+      'shots1', jsonb_array_length(coalesce(st->'hits1', '[]'::jsonb)) + jsonb_array_length(coalesce(st->'miss1', '[]'::jsonb)),
+      'shots2', jsonb_array_length(coalesce(st->'hits2', '[]'::jsonb)) + jsonb_array_length(coalesce(st->'miss2', '[]'::jsonb)))
+    when 'quiz' then jsonb_build_object(
+      'score1', coalesce((st->>'score1')::int, 0), 'score2', coalesce((st->>'score2')::int, 0))
+    when 'jump' then jsonb_build_object('ms1', st->'f1', 'ms2', st->'f2')
+    else '{}'::jsonb end;
+$$;
+
+-- Ab wann zählen ewige Tabelle, Rekorde und Tokens: ab dem Start von Season 1 (vorher: die ganze Beta)
+create or replace function private.epoch()
+returns timestamptz language sql stable security definer set search_path = public, private as $$
+  select coalesce((select starts_at from seasons where num = 1), '-infinity'::timestamptz);
+$$;
+
+-- 0 in der Beta, 1 ab Season 1 (für das Startgeschenk)
+create or replace function private.epoch_num()
+returns int language sql stable security definer set search_path = public, private as $$
+  select case when exists (select 1 from seasons where num >= 1) then 1 else 0 end;
+$$;
+
+-- Die gerade laufende Season (leer = Pause zwischen zwei Seasons)
+create or replace function private.current_season()
+returns int language sql stable security definer set search_path = public, private as $$
+  select num from seasons
+   where closed_at is null and starts_at <= now() and (ends_at is null or ends_at > now())
+   order by num desc limit 1;
+$$;
+
+-- Tokens für Meilensteine, berechnet aus allen Wertungsspielen seit dem Start der Zählung:
+-- jeder 5. Sieg, jede 3er-Siegesserie (3, 6, 9 … am Stück), jede 10. Niederlage = 1 Token.
+-- Fehlt eine Gutschrift, wird sie nachgetragen; doppelt gibt es nichts (eindeutig je Spiel).
+create or replace function private.sync_tokens(p uuid)
+returns void language plpgsql security definer set search_path = public, private as $$
+declare v_epoch timestamptz := private.epoch();
+begin
+  if not exists (select 1 from players where id = p and deleted_at is null) then return; end if;
+  insert into token_ledger (player_id, amount, kind, ref)
+  select p, 1, x.kind, 'match:' || x.id
+    from (
+      with pm as (
+        select m.id, m.finished_at,
+               case when m.winner = p then 'w' when m.is_draw then 'd' else 'l' end as res
+          from matches m
+         where m.status = 'finished' and m.ranked and (m.p1 = p or m.p2 = p) and m.finished_at >= v_epoch
+      ), num as (
+        select id, res, finished_at,
+               count(*) filter (where res = 'w') over (order by finished_at, id) as wins_so_far,
+               count(*) filter (where res = 'l') over (order by finished_at, id) as losses_so_far,
+               row_number() over (order by finished_at, id)
+                 - row_number() over (partition by res order by finished_at, id) as grp
+          from pm
+      ), runs as (
+        select id, res, wins_so_far, losses_so_far,
+               row_number() over (partition by res, grp order by finished_at, id) as run
+          from num
+      )
+      select id, 'wins' as kind from runs where res = 'w' and wins_so_far % 5 = 0
+      union all
+      select id, 'streak' from runs where res = 'w' and run % 3 = 0
+      union all
+      select id, 'losses' from runs where res = 'l' and losses_so_far % 10 = 0
+    ) x
+  on conflict (player_id, kind, ref) do nothing;
+end $$;
+
+-- Endstand einer Season: Platz nach Punkten (gleiche Punkte = gleicher Platz);
+-- pos = Reihenfolge für Krone und Sieger-Emoji (Punkte, dann mehr Siege, dann weniger Spiele)
+create or replace function private.season_standings(p_num int)
+returns table (pid uuid, games int, wins int, draws int, losses int, points int, place int, pos int)
+language sql stable security definer set search_path = public, private as $$
+  with mm as (
+    select x.id as player, m.winner, m.is_draw
+      from matches m
+      cross join lateral (values (m.p1), (m.p2)) as x(id)
+     where m.status = 'finished' and m.ranked and m.season = p_num
+  ), st as (
+    select mm.player,
+           count(*)::int as g,
+           (count(*) filter (where mm.winner = mm.player))::int as w,
+           (count(*) filter (where mm.is_draw))::int as d,
+           (count(*) filter (where mm.winner is not null and mm.winner <> mm.player))::int as l
+      from mm
+     group by mm.player
+  )
+  select st.player, st.g, st.w, st.d, st.l, 3 * st.w + st.d,
+         (rank() over (order by 3 * st.w + st.d desc))::int,
+         (row_number() over (order by 3 * st.w + st.d desc, st.w desc, st.g asc, lower(pl.name)))::int
+    from st join players pl on pl.id = st.player and pl.deleted_at is null;
+$$;
+
+-- Season-Rückblick (wird beim Abschluss gespeichert)
+create or replace function private.season_recap(p_num int)
+returns jsonb language sql stable security definer set search_path = public, private as $$
+  with mm as (
+    select m.id, m.game, m.ranked, m.finished_at, x.n, x.pid, m.stats,
+           coalesce(m.winner = x.pid, false) as won
+      from matches m
+      cross join lateral (values (1, m.p1), (2, m.p2)) as x(n, pid)
+      join players pl on pl.id = x.pid and pl.deleted_at is null
+     where m.status = 'finished' and m.season = p_num
+  ), most as (
+    select pid, count(*) as n from mm group by pid order by n desc, pid limit 1
+  ), fav as (
+    select game, count(distinct id) as n from mm group by game order by n desc, game limit 1
+  ), gi as (
+    select pid, won, finished_at,
+           row_number() over (partition by pid order by finished_at, id)
+         - row_number() over (partition by pid, won order by finished_at, id) as grp
+      from mm where ranked
+  ), streak as (
+    select pid, count(*) as n from gi where won group by pid, grp order by n desc, min(finished_at) limit 1
+  ), emo as (
+    select r.player_id as pid, count(*) as n
+      from reactions r
+      join matches m on m.id = r.match_id and m.season = p_num
+      join players pl on pl.id = r.player_id and pl.deleted_at is null
+     group by r.player_id order by n desc, r.player_id limit 1
+  ), quiz as (
+    select pid, (stats->>('score' || n))::int as n from mm
+     where game = 'quiz' and stats->>('score' || n) is not null
+     order by 2 desc, finished_at limit 1
+  ), jump as (
+    select pid, (stats->>('ms' || n))::int as n from mm
+     where game = 'jump' and stats->>('ms' || n) is not null and jsonb_typeof(stats->('ms' || n)) = 'number'
+     order by 2 asc, finished_at limit 1
+  )
+  select jsonb_build_object(
+    'games',  (select count(distinct id) from mm),
+    'most',   (select jsonb_build_object('p', pid, 'n', n) from most),
+    'fav',    (select jsonb_build_object('g', game, 'n', n) from fav),
+    'streak', (select jsonb_build_object('p', pid, 'n', n) from streak),
+    'emojis', (select jsonb_build_object('p', pid, 'n', n) from emo),
+    'quiz',   (select jsonb_build_object('p', pid, 'n', n) from quiz),
+    'jump',   (select jsonb_build_object('p', pid, 'n', n) from jump));
+$$;
+
+-- Season abschließen: Pokale für Platz 1–3, Tokens (+5/+3/+1), Krone und Sieger-Emoji für Platz 1,
+-- Rückblick. In der Beta gibt es keine Pokale.
+create or replace function private.close_season(p_num int)
+returns void language plpgsql security definer set search_path = public, private as $$
+declare s seasons; v_champ uuid; r record;
+begin
+  select * into s from seasons where num = p_num for update;
+  if s.num is null or s.closed_at is not null then return; end if;
+  if s.trophies then
+    -- Pokale und Tokens nur mit mindestens 1 Punkt
+    for r in select * from private.season_standings(p_num) where place <= 3 and points > 0 loop
+      insert into trophies (season, player_id, place, points) values (p_num, r.pid, r.place, r.points)
+        on conflict (season, player_id) do nothing;
+      insert into token_ledger (player_id, amount, kind, ref)
+      values (r.pid, case r.place when 1 then 5 when 2 then 3 else 1 end, 'place', 'season:' || p_num)
+        on conflict (player_id, kind, ref) do nothing;
+    end loop;
+    select st.pid into v_champ from private.season_standings(p_num) st where st.pos = 1 and st.points > 0;
+    if v_champ is not null and s.prize_item is not null then
+      insert into owned_emojis (player_id, item_id) values (v_champ, s.prize_item) on conflict do nothing;
+    end if;
+  end if;
+  update seasons set closed_at = now(), champion = v_champ, recap = private.season_recap(p_num)
+   where num = p_num;
+end $$;
+
+-- Abgelaufene Seasons abschließen (läuft bei jedem App-Abruf mit)
+create or replace function private.season_tick()
+returns void language plpgsql security definer set search_path = public, private as $$
+declare n int;
+begin
+  for n in select num from seasons
+            where closed_at is null and ends_at is not null and ends_at <= now() order by num loop
+    perform private.close_season(n);
+  end loop;
+end $$;
+
+-- Nur für den Admin; mit p_pin wird zusätzlich seine PIN geprüft
+create or replace function private.require_admin(p_token uuid, p_pin text)
+returns uuid language plpgsql security definer set search_path = public, private, extensions as $$
+declare me uuid := private.player_from_token(p_token); v_hash text;
+begin
+  if not exists (select 1 from players where id = me and is_admin and deleted_at is null) then
+    raise exception 'not_admin';
+  end if;
+  if p_pin is not null then
+    select pin_hash into v_hash from private.player_secrets where player_id = me;
+    if v_hash is null or v_hash <> crypt(p_pin, v_hash) then raise exception 'wrong_pin'; end if;
+  end if;
+  return me;
+end $$;
+
+-- Wie groß ein Emoji im Spiel erscheint: je teurer, desto größer (Sieger-Emoji = ganz groß)
+create or replace function private.emoji_tier(p_kind text, p_price int)
+returns int language sql immutable as $$
+  select case when p_kind = 'prize' or p_price >= 10 then 4
+              when p_price >= 5 then 3
+              when p_price >= 3 then 2
+              else 1 end;
+$$;
+
+-- Prüft ein einzelnes Emoji (grob: 1–16 Zeichen, keine Buchstaben/Ziffern/Leerzeichen)
+create or replace function private.valid_emoji(e text)
+returns boolean language sql immutable as $$
+  select e is not null and char_length(e) between 1 and 16 and e !~ '[[:alnum:][:space:]]';
+$$;
 
 -- 4 gewinnt: Brett = 42 Felder (Zeile 0 oben), 0 leer, 1 = Spieler 1, 2 = Spieler 2
 create or replace function private.c4_cell(b jsonb, r int, c int)
@@ -499,7 +922,7 @@ begin
      set state = m.state || jsonb_build_object(
            'phase', 'question', 'qi', p_qi, 'cat', qq.cat, 'q', qq.q,
            'a', (select jsonb_agg(qq.a[u.k] order by u.ord) from unnest(r.perm) with ordinality as u(k, ord)),
-           'done1', false, 'done2', false,
+           'done1', false, 'done2', false, 'go1', false, 'go2', false,
            'seq', coalesce((m.state->>'seq')::int, 0) + 1),
          turn_deadline = now() + interval '15 seconds'
    where id = p_match;
@@ -508,7 +931,8 @@ begin
   on conflict (player_id, question_id) do update set seen_at = excluded.seen_at;
 end $$;
 
--- Quiz: Auflösung der aktuellen Frage (8 Sekunden): richtige Antwort, wer was getippt hat, Fakt, Punkte
+-- Quiz: Auflösung der aktuellen Frage (höchstens 8 Sekunden – haben beide „Weiter“ gedrückt, geht es
+-- sofort weiter): richtige Antwort, wer was getippt hat, Fakt, Punkte
 create or replace function private.quiz_reveal(p_match uuid)
 returns void language plpgsql security definer set search_path = public, private as $$
 declare m matches; st jsonb; r private.quiz_rounds; qq private.quiz_questions; ok int;
@@ -521,7 +945,7 @@ begin
   select * into qq from private.quiz_questions where id = r.question_id;
   ok := array_position(r.perm, 1) - 1;
   st := st || jsonb_build_object(
-    'phase', 'reveal',
+    'phase', 'reveal', 'go1', false, 'go2', false,
     'score1', coalesce((st->>'score1')::int, 0) + case when r.c1 = ok then 1 else 0 end,
     'score2', coalesce((st->>'score2')::int, 0) + case when r.c2 = ok then 1 else 0 end,
     'hist', coalesce(st->'hist', '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
@@ -668,13 +1092,20 @@ begin
   if p_pin !~ '^[0-9]{4}$' then raise exception 'pin_format'; end if;
   if p_color !~ '^#[0-9A-Fa-f]{6}$' then raise exception 'color_format'; end if;
   if p_emoji is null or char_length(p_emoji) = 0 or char_length(p_emoji) > 16 then raise exception 'emoji_format'; end if;
-  if exists (select 1 from players where lower(name) = lower(v_name)) then raise exception 'name_taken'; end if;
-  if exists (select 1 from players where emoji = p_emoji) then raise exception 'emoji_taken'; end if;
-  if exists (select 1 from players where lower(color) = lower(p_color)) then raise exception 'color_taken'; end if;
+  if lower(v_name) = 'ehemaliger spieler'
+     or exists (select 1 from players where lower(name) = lower(v_name) and deleted_at is null) then
+    raise exception 'name_taken';
+  end if;
+  if exists (select 1 from players where emoji = p_emoji and deleted_at is null) then raise exception 'emoji_taken'; end if;
+  if exists (select 1 from players where lower(color) = lower(p_color) and deleted_at is null) then raise exception 'color_taken'; end if;
 
   insert into players (name, emoji, color) values (v_name, p_emoji, upper(p_color)) returning id into v_id;
   insert into private.player_secrets (player_id, pin_hash) values (v_id, crypt(p_pin, gen_salt('bf')));
   insert into private.sessions (player_id) values (v_id) returning token into v_token;
+  -- Startgeschenk: 3 Tokens
+  insert into token_ledger (player_id, amount, kind, ref)
+  values (v_id, 3, 'starter', 'epoch:' || private.epoch_num())
+  on conflict (player_id, kind, ref) do nothing;
   return json_build_object('token', v_token, 'player_id', v_id);
 end $$;
 
@@ -717,19 +1148,28 @@ begin
   return private.pair_ranked(private.player_from_token(p_token), p_other);
 end $$;
 
-create or replace function public.send_challenge(p_token uuid, p_to uuid, p_game text)
+-- Einladung zu einem Spiel, optional mit einem eigenen Emoji (p_item = shop_items.id)
+drop function if exists public.send_challenge(uuid, uuid, text);
+create or replace function public.send_challenge(p_token uuid, p_to uuid, p_game text, p_item int default null)
 returns uuid language plpgsql security definer set search_path = public, private as $$
-declare me uuid := private.player_from_token(p_token); v_id uuid;
+declare me uuid := private.player_from_token(p_token); v_id uuid; v_emoji text; v_tier int;
 begin
   if p_game not in ('connect4', 'battleship', 'quiz', 'jump') then raise exception 'unknown_game'; end if;
   if p_to = me then raise exception 'self'; end if;
-  if not exists (select 1 from players where id = p_to) then raise exception 'unknown_player'; end if;
+  if not exists (select 1 from players where id = p_to and deleted_at is null) then raise exception 'unknown_player'; end if;
+  if p_item is not null then
+    select i.emoji, private.emoji_tier(i.kind, i.price) into v_emoji, v_tier
+      from shop_items i join owned_emojis o on o.item_id = i.id and o.player_id = me
+     where i.id = p_item;
+    if v_emoji is null then raise exception 'not_owned'; end if;
+  end if;
   perform private.cleanup_stale();
   if private.is_busy(me) then raise exception 'you_busy'; end if;
   if private.is_busy(p_to) then raise exception 'opponent_busy'; end if;
 
   update challenges set status = 'cancelled' where from_player = me and status = 'pending';
-  insert into challenges (from_player, to_player, game) values (me, p_to, p_game) returning id into v_id;
+  insert into challenges (from_player, to_player, game, emoji, emoji_tier)
+  values (me, p_to, p_game, v_emoji, v_tier) returning id into v_id;
   return v_id;
 end $$;
 
@@ -772,9 +1212,9 @@ begin
     v_turn := null;
     v_deadline := now() + interval '62 seconds';
   elsif ch.game = 'quiz' then
-    -- kurzer Countdown (+ Zeit zum Laden), dann 7 Fragen mit je 15 Sekunden
+    -- kurzer Countdown (+ Zeit zum Laden; „Los“ von beiden startet sofort), dann 7 Fragen mit je 15 Sekunden
     v_state := jsonb_build_object('phase', 'intro', 'qi', -1, 'total', 7, 'score1', 0, 'score2', 0,
-      'done1', false, 'done2', false, 'hist', '[]'::jsonb, 'seq', 0);
+      'done1', false, 'done2', false, 'go1', false, 'go2', false, 'hist', '[]'::jsonb, 'seq', 0);
     v_turn := null;
     v_deadline := now() + interval '7 seconds';
   elsif ch.game = 'jump' then
@@ -815,7 +1255,9 @@ begin
   if m.id is null or (m.p1 <> me and m.p2 <> me) then raise exception 'unknown_match'; end if;
   perform private.match_tick(p_match, me, true);
   select * into m from matches where id = p_match;
-  return json_build_object('match', row_to_json(m), 'now', now());
+  return json_build_object('match', row_to_json(m), 'now', now(),
+    'reactions', (select coalesce(json_agg(r order by r.id), '[]'::json) from reactions r
+                   where r.match_id = p_match and r.created_at > now() - interval '20 seconds'));
 end $$;
 
 create or replace function public.c4_move(p_token uuid, p_match uuid, p_col int)
@@ -1048,16 +1490,317 @@ begin
   return json_build_object('match', row_to_json(m), 'now', now());
 end $$;
 
+-- Quiz-Duell: „Los“ (vor Frage 1) bzw. „Weiter“ (nach einer Auflösung). Haben beide gedrückt,
+-- geht es sofort weiter – sonst wie bisher nach Ablauf der Zeit. p_qi = aktuelle Frage (-1 vor Frage 1).
+create or replace function public.quiz_go(p_token uuid, p_match uuid, p_qi int)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; n text;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) or m.game <> 'quiz' then raise exception 'unknown_match'; end if;
+  perform private.match_tick(p_match, me, true);
+  select * into m from matches where id = p_match for update;
+  if m.status = 'active' and m.state->>'phase' in ('intro', 'reveal')
+     and coalesce((m.state->>'qi')::int, -1) = p_qi then
+    n := case when m.p1 = me then '1' else '2' end;
+    update matches
+       set state = state || jsonb_build_object('go' || n, true, 'seq', coalesce((state->>'seq')::int, 0) + 1)
+     where id = p_match
+    returning * into m;
+    if coalesce((m.state->>'go1')::boolean, false) and coalesce((m.state->>'go2')::boolean, false) then
+      perform private.quiz_advance(p_match);
+    end if;
+  end if;
+  select * into m from matches where id = p_match;
+  return json_build_object('match', row_to_json(m), 'now', now());
+end $$;
+
+-- Stand für die App: Tokens, Admin, laufende Season. Schließt nebenbei abgelaufene Seasons ab.
+create or replace function public.app_status(p_token uuid)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token);
+begin
+  perform private.season_tick();
+  return json_build_object(
+    'now', now(),
+    'tokens', (select coalesce(sum(amount), 0) from token_ledger where player_id = me),
+    'is_admin', coalesce((select is_admin from players where id = me), false),
+    'season', private.current_season());
+end $$;
+
+-- Direkter Vergleich zweier Spieler (alle beendeten Spiele seit Season 1 bzw. der ganzen Beta)
+create or replace function public.h2h(p_a uuid, p_b uuid)
+returns json language sql stable security definer set search_path = public, private as $$
+  select json_build_object(
+    'wins',   count(*) filter (where winner = p_a),
+    'draws',  count(*) filter (where is_draw),
+    'losses', count(*) filter (where winner = p_b))
+  from matches
+  where status = 'finished' and ((p1 = p_a and p2 = p_b) or (p1 = p_b and p2 = p_a))
+    and finished_at >= private.epoch();
+$$;
+
+-- Eigene PIN ändern (andere Anmeldungen werden dabei abgemeldet)
+create or replace function public.change_pin(p_token uuid, p_old text, p_new text)
+returns json language plpgsql security definer set search_path = public, private, extensions as $$
+declare me uuid := private.player_from_token(p_token); s private.player_secrets;
+begin
+  if p_new !~ '^[0-9]{4}$' then raise exception 'pin_format'; end if;
+  select * into s from private.player_secrets where player_id = me for update;
+  if s.locked_until is not null and s.locked_until > now() then raise exception 'locked'; end if;
+  if s.pin_hash <> crypt(p_old, s.pin_hash) then
+    update private.player_secrets
+       set failed_attempts = failed_attempts + 1,
+           locked_until = case when failed_attempts + 1 >= 5 then now() + interval '5 minutes' else null end
+     where player_id = me;
+    if s.failed_attempts + 1 >= 5 then
+      update private.player_secrets set failed_attempts = 0 where player_id = me;
+    end if;
+    return json_build_object('error', 'wrong_pin');
+  end if;
+  update private.player_secrets
+     set pin_hash = crypt(p_new, gen_salt('bf')), failed_attempts = 0, locked_until = null
+   where player_id = me;
+  delete from private.sessions where player_id = me and token <> p_token;
+  return json_build_object('ok', true);
+end $$;
+
+-- Emoji im Shop kaufen (einmal kaufen, für immer behalten)
+create or replace function public.buy_item(p_token uuid, p_item int)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); it shop_items; v_bal int;
+begin
+  perform pg_advisory_xact_lock(hashtext('buy:' || me::text));
+  perform private.season_tick();
+  select * into it from shop_items where id = p_item;
+  if it.id is null or not it.active or it.kind = 'prize' then raise exception 'not_for_sale'; end if;
+  if it.kind = 'season' and it.season is distinct from private.current_season() then raise exception 'sold_out'; end if;
+  if it.kind = 'shop' and private.epoch_num() = 0 then raise exception 'not_yet'; end if;
+  if exists (select 1 from owned_emojis o join shop_items i on i.id = o.item_id
+              where o.player_id = me and (o.item_id = p_item or i.emoji = it.emoji)) then
+    raise exception 'already_owned';
+  end if;
+  select coalesce(sum(amount), 0) into v_bal from token_ledger where player_id = me;
+  if v_bal < it.price then raise exception 'not_enough_tokens'; end if;
+  insert into owned_emojis (player_id, item_id) values (me, p_item);
+  insert into token_ledger (player_id, amount, kind, ref) values (me, -it.price, 'buy', 'item:' || p_item);
+  return json_build_object('tokens', v_bal - it.price);
+end $$;
+
+-- Emoji im Spiel schicken: höchstens 3 pro Spiel, danach noch 1 auf dem Ergebnis-Bildschirm
+create or replace function public.send_reaction(p_token uuid, p_match uuid, p_item int)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.player_from_token(p_token); m matches; it shop_items; v_phase text;
+        v_max int; v_used int; r reactions;
+begin
+  select * into m from matches where id = p_match;
+  if m.id is null or (m.p1 <> me and m.p2 <> me) then raise exception 'unknown_match'; end if;
+  select i.* into it from shop_items i join owned_emojis o on o.item_id = i.id and o.player_id = me where i.id = p_item;
+  if it.id is null then raise exception 'not_owned'; end if;
+  v_phase := case when m.status = 'active' then 'game' else 'result' end;
+  if v_phase = 'result' and coalesce(m.finished_at, now()) < now() - interval '10 minutes' then raise exception 'too_late'; end if;
+  v_max := case when v_phase = 'game' then 3 else 1 end;
+  perform pg_advisory_xact_lock(hashtext('react:' || p_match::text || me::text));
+  select count(*) into v_used from reactions where match_id = p_match and player_id = me and phase = v_phase;
+  if v_used >= v_max then raise exception 'no_reactions_left'; end if;
+  insert into reactions (match_id, player_id, emoji, tier, phase)
+  values (p_match, me, it.emoji, private.emoji_tier(it.kind, it.price), v_phase)
+  returning * into r;
+  return json_build_object('reaction', row_to_json(r), 'left', v_max - v_used - 1);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Admin (nur Spieler mit is_admin; Gefährliches zusätzlich mit seiner PIN)
+-- ---------------------------------------------------------------------
+
+-- Neue Season starten. Läuft noch eine (außer der Beta), geht das erst nach ihrem Ende.
+-- Mit Season 1 endet die Beta: alle fangen bei 0 an (auch in der ewigen Tabelle und bei den Tokens –
+-- dafür gibt es das Startgeschenk neu; gekaufte Emojis bleiben).
+-- p_items: Season-Emojis als JSON-Liste [{"emoji": "⛄", "price": 3}, …]
+create or replace function public.admin_start_season(p_token uuid, p_pin text, p_name text, p_motto text,
+  p_color text, p_end date, p_prize text, p_items jsonb)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.require_admin(p_token, p_pin); v_cur seasons; v_num int; v_prize int;
+        v_name text := btrim(coalesce(p_name, '')); v_motto text := btrim(coalesce(p_motto, ''));
+        v_pe text := btrim(coalesce(p_prize, ''));
+        it jsonb; v_e text; v_p int; v_i int := 0; v_seen text[] := '{}';
+begin
+  perform private.season_tick();
+  if char_length(v_name) < 2 or char_length(v_name) > 30 then raise exception 'season_name'; end if;
+  if char_length(v_motto) > 80 then raise exception 'season_motto'; end if;
+  if p_color is not null and p_color !~ '^#[0-9A-Fa-f]{6}$' then raise exception 'color_format'; end if;
+  if p_end is null or p_end <= (now() at time zone 'Europe/Berlin')::date then raise exception 'season_end'; end if;
+  if p_end > (now() at time zone 'Europe/Berlin')::date + 400 then raise exception 'season_end'; end if;
+  if not private.valid_emoji(v_pe) then raise exception 'emoji_format'; end if;
+  if exists (select 1 from shop_items where emoji = v_pe and (active or kind = 'prize')) then
+    raise exception 'emoji_exists';
+  end if;
+  if p_items is not null and jsonb_typeof(p_items) <> 'array' then raise exception 'bad_items'; end if;
+  if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) > 6 then raise exception 'bad_items'; end if;
+  for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
+    v_e := btrim(it->>'emoji');
+    v_p := (it->>'price')::int;
+    if not private.valid_emoji(v_e) or v_p is null or v_p < 1 or v_p > 99 then raise exception 'bad_items'; end if;
+    if v_e = v_pe or v_e = any(v_seen)
+       or exists (select 1 from shop_items where emoji = v_e and (active or kind = 'prize')) then
+      raise exception 'emoji_exists';
+    end if;
+    v_seen := v_seen || v_e;
+  end loop;
+
+  select * into v_cur from seasons where closed_at is null order by num desc limit 1;
+  if v_cur.num is not null and v_cur.num > 0 then raise exception 'season_running'; end if;
+  if v_cur.num = 0 then perform private.close_season(0); end if;
+  v_num := coalesce((select max(num) from seasons), 0) + 1;
+
+  insert into shop_items (emoji, price, kind, season, active) values (v_pe, 0, 'prize', v_num, false)
+  returning id into v_prize;
+  insert into seasons (num, name, motto, color, starts_at, ends_at, trophies, prize_item)
+  values (v_num, v_name, v_motto, upper(p_color), now(),
+          ((p_end + 1)::timestamp at time zone 'Europe/Berlin'), true, v_prize);
+  for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
+    v_i := v_i + 1;
+    insert into shop_items (emoji, price, kind, season, sort)
+    values (btrim(it->>'emoji'), (it->>'price')::int, 'season', v_num, v_i);
+  end loop;
+
+  if v_num = 1 then
+    -- Neustart der Tokens: Kontostand auf 0, dann das Startgeschenk
+    insert into token_ledger (player_id, amount, kind, ref)
+    select b.player_id, -b.balance, 'reset', 'season:1'
+      from (select player_id, sum(amount)::int as balance from token_ledger group by player_id) b
+     where b.balance <> 0
+    on conflict (player_id, kind, ref) do nothing;
+    insert into token_ledger (player_id, amount, kind, ref)
+    select id, 3, 'starter', 'epoch:1' from players where deleted_at is null
+    on conflict (player_id, kind, ref) do nothing;
+  end if;
+  return json_build_object('season', v_num);
+end $$;
+
+-- Name, Motto und Farbe der laufenden Season ändern
+create or replace function public.admin_update_season(p_token uuid, p_name text, p_motto text, p_color text)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.require_admin(p_token, null); v_num int := private.current_season();
+        v_name text := btrim(coalesce(p_name, '')); v_motto text := btrim(coalesce(p_motto, ''));
+begin
+  if v_num is null or v_num = 0 then raise exception 'no_season'; end if;
+  if char_length(v_name) < 2 or char_length(v_name) > 30 then raise exception 'season_name'; end if;
+  if char_length(v_motto) > 80 then raise exception 'season_motto'; end if;
+  if p_color is not null and p_color !~ '^#[0-9A-Fa-f]{6}$' then raise exception 'color_format'; end if;
+  update seasons set name = v_name, motto = v_motto, color = upper(p_color) where num = v_num;
+  return json_build_object('season', v_num);
+end $$;
+
+-- Spieler löschen: Spiele gegen ihn bleiben (dort steht dann „Ehemaliger Spieler“),
+-- Name, Emoji und Farbe werden wieder frei. Ein laufendes Spiel von ihm wird abgebrochen.
+create or replace function public.admin_delete_player(p_token uuid, p_pin text, p_player uuid)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.require_admin(p_token, p_pin);
+begin
+  if p_player = me then raise exception 'self'; end if;
+  if not exists (select 1 from players where id = p_player and deleted_at is null) then raise exception 'unknown_player'; end if;
+  update matches set status = 'abandoned', end_reason = 'abandoned', finished_at = now(), turn = null, turn_deadline = null
+   where status = 'active' and (p1 = p_player or p2 = p_player);
+  update challenges set status = 'cancelled'
+   where status = 'pending' and (from_player = p_player or to_player = p_player);
+  delete from private.sessions where player_id = p_player;
+  delete from private.player_secrets where player_id = p_player;
+  delete from owned_emojis where player_id = p_player;
+  update players
+     set deleted_at = now(), name = 'Ehemaliger Spieler', emoji = '👻', color = '#868E96', is_admin = false
+   where id = p_player;
+  return json_build_object('ok', true);
+end $$;
+
+-- PIN eines Kollegen neu setzen (z. B. vergessen). Er wird überall abgemeldet.
+create or replace function public.admin_reset_pin(p_token uuid, p_player uuid, p_new text)
+returns json language plpgsql security definer set search_path = public, private, extensions as $$
+declare me uuid := private.require_admin(p_token, null);
+begin
+  if p_player = me then raise exception 'self'; end if;
+  if p_new !~ '^[0-9]{4}$' then raise exception 'pin_format'; end if;
+  if not exists (select 1 from players where id = p_player and deleted_at is null) then raise exception 'unknown_player'; end if;
+  update private.player_secrets
+     set pin_hash = crypt(p_new, gen_salt('bf')), failed_attempts = 0, locked_until = null
+   where player_id = p_player;
+  delete from private.sessions where player_id = p_player;
+  return json_build_object('ok', true);
+end $$;
+
+-- Ankündigung (Banner in der Lobby) setzen bzw. löschen (p_text leer = löschen)
+create or replace function public.admin_announce(p_token uuid, p_text text)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.require_admin(p_token, null); v_text text := btrim(coalesce(p_text, '')); v_id int;
+begin
+  if char_length(v_text) > 300 then raise exception 'text_length'; end if;
+  update announcements set active = false where active;
+  if v_text <> '' then
+    insert into announcements (text) values (v_text) returning id into v_id;
+  end if;
+  return json_build_object('id', v_id);
+end $$;
+
+-- Shop verwalten: Emoji hinzufügen (p_kind 'shop' = immer, 'season' = nur in der laufenden Season)
+create or replace function public.admin_add_item(p_token uuid, p_emoji text, p_price int, p_kind text)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.require_admin(p_token, null); v_e text := btrim(coalesce(p_emoji, ''));
+        v_season int; v_id int;
+begin
+  if not private.valid_emoji(v_e) then raise exception 'emoji_format'; end if;
+  if p_price is null or p_price < 1 or p_price > 99 then raise exception 'bad_price'; end if;
+  if p_kind not in ('shop', 'season') then raise exception 'bad_items'; end if;
+  if p_kind = 'season' then
+    v_season := private.current_season();
+    if v_season is null then raise exception 'no_season'; end if;
+  end if;
+  if exists (select 1 from shop_items where emoji = v_e and (active or kind = 'prize')) then raise exception 'emoji_exists'; end if;
+  -- war es schon einmal im Shop (gleiche Art), wird es wieder angeboten – wer es hat, behält es
+  select id into v_id from shop_items
+   where emoji = v_e and kind = p_kind and season is not distinct from v_season and not active limit 1;
+  if v_id is not null then
+    update shop_items set active = true, price = p_price where id = v_id;
+  else
+    insert into shop_items (emoji, price, kind, season, sort)
+    values (v_e, p_price, p_kind, v_season, coalesce((select max(sort) from shop_items), 0) + 1)
+    returning id into v_id;
+  end if;
+  return json_build_object('id', v_id);
+end $$;
+
+-- Shop verwalten: Preis ändern bzw. Emoji aus dem Shop nehmen (wer es gekauft hat, behält es)
+create or replace function public.admin_update_item(p_token uuid, p_item int, p_price int, p_active boolean)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare me uuid := private.require_admin(p_token, null); it shop_items;
+begin
+  select * into it from shop_items where id = p_item;
+  if it.id is null or it.kind = 'prize' then raise exception 'unknown_item'; end if;
+  if p_price is not null and (p_price < 1 or p_price > 99) then raise exception 'bad_price'; end if;
+  if p_active and not it.active
+     and exists (select 1 from shop_items where emoji = it.emoji and id <> it.id and (active or kind = 'prize')) then
+    raise exception 'emoji_exists';
+  end if;
+  update shop_items set price = coalesce(p_price, price), active = coalesce(p_active, active) where id = p_item;
+  return json_build_object('id', p_item);
+end $$;
+
 grant usage on schema public to anon, authenticated;
 grant execute on function
   public.register(text, text, text, text), public.login(uuid, text), public.whoami(uuid),
-  public.logout(uuid), public.pair_status(uuid, uuid), public.send_challenge(uuid, uuid, text),
+  public.logout(uuid), public.pair_status(uuid, uuid),
   public.cancel_challenge(uuid, uuid), public.respond_challenge(uuid, uuid, boolean),
   public.check_match(uuid, uuid), public.c4_move(uuid, uuid, int), public.surrender(uuid, uuid),
   public.server_time(), public.bs_place(uuid, uuid, jsonb), public.bs_shoot(uuid, uuid, int),
   public.bs_my_fleet(uuid, uuid), public.quiz_answer(uuid, uuid, int, int),
   public.jump_ready(uuid, uuid), public.jump_progress(uuid, uuid, numeric),
-  public.jump_item(uuid, uuid, int, text), public.jump_finish(uuid, uuid, int)
+  public.jump_item(uuid, uuid, int, text), public.jump_finish(uuid, uuid, int),
+  public.send_challenge(uuid, uuid, text, int), public.quiz_go(uuid, uuid, int), public.app_status(uuid),
+  public.h2h(uuid, uuid), public.change_pin(uuid, text, text), public.buy_item(uuid, int),
+  public.send_reaction(uuid, uuid, int),
+  public.admin_start_season(uuid, text, text, text, text, date, text, jsonb),
+  public.admin_update_season(uuid, text, text, text), public.admin_delete_player(uuid, text, uuid),
+  public.admin_reset_pin(uuid, uuid, text), public.admin_announce(uuid, text),
+  public.admin_add_item(uuid, text, int, text), public.admin_update_item(uuid, int, int, boolean)
 to anon, authenticated;
 
 -- Live-Updates für Spiele und Herausforderungen
@@ -1065,7 +1808,40 @@ do $$
 begin
   begin alter publication supabase_realtime add table public.matches;    exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.challenges; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.reactions;  exception when duplicate_object then null; end;
 end $$;
+
+-- ---------------------------------------------------------------------
+-- Daten-Pflege (darf beliebig oft laufen)
+-- ---------------------------------------------------------------------
+-- Die Beta (Season 0) gibt es immer
+insert into public.seasons (num, name, motto, starts_at, trophies)
+select 0, 'Beta', 'Season 0 – die Early Birds', coalesce((select min(created_at) from public.players), now()), false
+where not exists (select 1 from public.seasons where num = 0);
+
+-- Kennzahlen für Rekorde bei alten Spielen nachtragen
+update public.matches set stats = private.match_stats(game, state) where status = 'finished' and stats is null;
+-- Solange noch keine richtige Season lief, gehört jedes beendete Spiel zur Beta
+update public.matches set season = 0
+ where status = 'finished' and season is null and not exists (select 1 from public.seasons where num >= 1);
+
+-- Shop-Startsortiment (nur beim allerersten Mal – danach verwaltet der Admin den Shop in der App)
+insert into public.shop_items (emoji, price, kind, season, sort)
+select v.e, v.p, v.k, v.s, v.o from (values
+  ('🐣', 1, 'season', 0, 1), ('🐛', 3, 'season', 0, 2), ('🥶', 4, 'season', 0, 3), ('🏴‍☠️', 10, 'season', 0, 4),
+  ('😝', 3, 'shop', null, 10), ('🥷🏾', 3, 'shop', null, 11), ('🔥', 3, 'shop', null, 12),
+  ('😱', 5, 'shop', null, 20), ('🤬', 5, 'shop', null, 21), ('🤫', 5, 'shop', null, 22),
+  ('⚔️', 10, 'shop', null, 30), ('🤡', 10, 'shop', null, 31), ('💩', 10, 'shop', null, 32)
+) as v(e, p, k, s, o)
+where not exists (select 1 from public.shop_items);
+
+-- Startgeschenk für alle und Tokens für Meilensteine (in der Beta auch rückwirkend)
+insert into public.token_ledger (player_id, amount, kind, ref)
+select id, 3, 'starter', 'epoch:' || private.epoch_num() from public.players where deleted_at is null
+on conflict (player_id, kind, ref) do nothing;
+select private.sync_tokens(id) from public.players where deleted_at is null;
+
+notify pgrst, 'reload schema';
 
 -- >>> Quiz-Fragen ---------------------------------------------------------
 -- Absichtlich unlesbar codiert, damit niemand vorher die Antworten sieht.

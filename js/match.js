@@ -1,9 +1,11 @@
 // Gemeinsamer Rahmen für alle Live-Spiele: Spielerköpfe, Status, Timer,
-// "Gegner ist weg", Ergebnis, Revanche, Herzschlag, Live-Updates, Zurück-Taste.
+// "Gegner ist weg", Ergebnis, Revanche, Emojis, Herzschlag, Live-Updates, Zurück-Taste.
 // Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js, jump.js).
-import { S, sb, rpc, sendChallenge, loadPlayers } from './app.js';
+import { S, sb, rpc, loadPlayers, loadShop, loadStatus } from './core.js';
+import { sendChallenge } from './app.js';
 import { h, toast, nameTag, errorText, ts } from './ui.js';
-import { TURN_SECONDS, AWAY_SECONDS, GAMES } from './config.js';
+import { TURN_SECONDS, AWAY_SECONDS, GAMES, REACTIONS } from './config.js';
+import { showReaction, emojiTray, emojiRow } from './emojis.js';
 import * as connect4 from './connect4.js';
 import * as battleship from './battleship.js';
 import * as quiz from './quiz.js';
@@ -22,6 +24,13 @@ export function openGame(root, matchId, { onExit, onFinished }) {
   let fails = 0;
   let beat = null;
   let ui = null;
+  // Emojis
+  const seenRx = new Set();
+  let rxMax = 0;
+  const used = { game: 0, result: 0 };
+  let usedLoaded = false;
+  let tray = null;
+  let rxPoll = null;
 
   root.innerHTML = '';
   const head = h('div', { class: 'match-head' });
@@ -33,9 +42,9 @@ export function openGame(root, matchId, { onExit, onFinished }) {
   const area = h('div', { class: 'game-area' });
   const surrenderBtn = h('button', { class: 'btn ghost small', onclick: surrender, hidden: true }, 'Aufgeben');
   const overlay = h('div', { class: 'result-overlay', hidden: true });
+  const foot = h('div', { class: 'match-foot' }, surrenderBtn);
 
-  const screen = h('div', { class: 'screen match' }, head, tag, status, timerBar, away, conn, area,
-    h('div', { class: 'match-foot' }, surrenderBtn), overlay);
+  const screen = h('div', { class: 'screen match' }, head, tag, status, timerBar, away, conn, area, foot, overlay);
   root.append(screen);
 
   const serverNow = () => Date.now() + S.timeOffset;
@@ -89,6 +98,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
       const mod = VIEWS[m.game];
       if (!mod) { status.textContent = 'Dieses Spiel kennt die App noch nicht. Bitte neu laden.'; return; }
       view = mod.createView(ctx);
+      setupEmojis();
     }
     render(prev);
   }
@@ -124,10 +134,77 @@ export function openGame(root, matchId, { onExit, onFinished }) {
       away.hidden = true;
       conn.hidden = true;
       if (beat) { clearInterval(beat); beat = null; }
+      if (tray) { tray.close(); tray.el.hidden = true; }
       showResult();
       surrenderBtn.hidden = !view.reviewable;
     }
     tick();
+  }
+
+  // ---------- Emojis ----------
+  const compact = () => !!(m && m.game === 'jump' && m.status === 'active');
+
+  function onReaction(r) {
+    if (closed || !r || r.id == null || seenRx.has(r.id)) return;
+    seenRx.add(r.id);
+    rxMax = Math.max(rxMax, Number(r.id) || 0);
+    if (r.player_id === S.me.id) return; // eigene erscheinen schon beim Abschicken
+    const age = serverNow() - ts(r.created_at);
+    if (age > 8000) return; // zu alt (z. B. nach dem Neuladen)
+    showReaction({ emoji: r.emoji, tier: r.tier, from: playerOf(r.player_id), compact: compact() });
+  }
+
+  async function setupEmojis() {
+    try {
+      const [{ data }] = await Promise.all([
+        sb.from('reactions').select('id,player_id,phase').eq('match_id', matchId),
+        S.owned.length ? null : loadShop().catch(() => {}),
+      ]);
+      for (const r of data || []) {
+        seenRx.add(r.id);
+        rxMax = Math.max(rxMax, Number(r.id) || 0);
+        if (r.player_id === S.me.id && used[r.phase] != null) used[r.phase] += 1;
+      }
+    } catch (e) { /* ohne Zählerstand weiter */ }
+    usedLoaded = true;
+    if (closed || !m || m.status !== 'active' || !S.owned.length) return;
+    tray = emojiTray({ items: S.owned, left: REACTIONS.game - used.game, onSend: (it) => sendReaction(it) });
+    foot.prepend(tray.el);
+  }
+
+  async function sendReaction(item, onDone) {
+    try {
+      const res = await rpc('send_reaction', { p_token: S.token, p_match: matchId, p_item: item.id });
+      const r = res.reaction;
+      if (r) {
+        seenRx.add(r.id);
+        rxMax = Math.max(rxMax, Number(r.id) || 0);
+        used[r.phase] = (used[r.phase] || 0) + 1;
+        showReaction({ emoji: r.emoji, tier: r.tier, from: S.me, compact: compact() });
+        if (r.phase === 'game' && tray) tray.setLeft(res.left);
+      }
+      onDone && onDone(true);
+    } catch (e) {
+      toast(errorText(e));
+      if (/no_reactions_left/.test(e.message) && tray && m && m.status === 'active') tray.setLeft(0);
+      onDone && onDone(/no_reactions_left|too_late/.test(e.message));
+    }
+  }
+
+  // Nach dem Spiel kommt kein Herzschlag mehr: Emojis vom Ergebnis-Bildschirm kurz selbst abholen
+  function pollResultReactions() {
+    if (rxPoll) return;
+    const until = Date.now() + 2 * 60 * 1000;
+    rxPoll = setInterval(async () => {
+      if (closed || Date.now() > until || document.hidden) {
+        if (closed || Date.now() > until) { clearInterval(rxPoll); rxPoll = null; }
+        return;
+      }
+      try {
+        const { data } = await sb.from('reactions').select('*').eq('match_id', matchId).gt('id', rxMax).order('id');
+        for (const r of data || []) onReaction(r);
+      } catch (e) { /* nächster Versuch */ }
+    }, 3000);
   }
 
   function tick() {
@@ -158,6 +235,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
       fails = 0;
       conn.hidden = true;
       apply(res.match, res.now);
+      for (const r of Array.isArray(res.reactions) ? res.reactions : []) onReaction(r);
     } catch (e) {
       if (/unknown_match|not_logged_in/.test(e.message)) { toast(errorText(e)); exit(); return; }
       fails += 1;
@@ -189,6 +267,8 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     };
     const game = m.game;
     const close = () => { overlay.hidden = true; };
+    const gains = h('div', { class: 'token-gain', hidden: true });
+    const emo = h('div', { class: 'result-emo', hidden: true });
     overlay.innerHTML = '';
     overlay.className = 'result-overlay ' + cls;
     overlay.append(h('div', { class: 'result-box' },
@@ -196,18 +276,52 @@ export function openGame(root, matchId, { onExit, onFinished }) {
       reasons[m.end_reason] ? h('p', {}, reasons[m.end_reason]) : null,
       h('p', { class: 'pts' }, text),
       view.resultInfo ? h('p', { class: 'muted' }, view.resultInfo(m)) : null,
+      gains, emo,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn ghost', onclick: () => exit() }, 'Zur Lobby'),
         opp ? h('button', { class: 'btn', onclick: () => { exit(); sendChallenge(opp, game); } }, 'Revanche') : null),
       view.reviewable ? h('button', { class: 'link', onclick: close }, view.reviewLabel || 'Spielfeld ansehen') : null));
     const delay = (view.resultDelay && view.resultDelay(m)) ?? 300;
     setTimeout(() => { if (!closed) overlay.hidden = false; }, delay);
+    showGains(gains);
+    resultEmojis(emo);
+    pollResultReactions();
     // nach "Spielfeld ansehen" / "Fragen ansehen" kommt man über diesen Knopf zurück zum Ergebnis
     if (view.reviewable) {
       surrenderBtn.removeEventListener('click', surrender);
       surrenderBtn.textContent = 'Ergebnis zeigen';
       surrenderBtn.addEventListener('click', () => { overlay.hidden = false; });
     }
+  }
+
+  // Tokens, die dieses Spiel gebracht hat (5 Siege, 3 am Stück, 10 Niederlagen)
+  async function showGains(box) {
+    if (!m.ranked || m.status !== 'finished') return;
+    try {
+      const { data } = await sb.from('token_ledger').select('amount,kind').eq('player_id', S.me.id).eq('ref', 'match:' + m.id);
+      if (closed || !data || !data.length) return;
+      const label = { wins: 'Siege-Bonus (alle 5 Siege)', streak: 'Serien-Bonus (je 3 Siege am Stück) 🔥', losses: 'Trostpreis (alle 10 Niederlagen)' };
+      box.append(...data.map((r) => h('div', {}, h('b', {}, `+${r.amount} 🪙`), ' ', label[r.kind] || '')));
+      box.hidden = false;
+      loadStatus().catch(() => {});
+    } catch (e) { /* egal */ }
+  }
+
+  // Auf dem Ergebnis-Bildschirm darf jeder noch 1 Emoji schicken
+  async function resultEmojis(box) {
+    for (let i = 0; i < 20 && !usedLoaded && !closed; i++) await new Promise((r) => setTimeout(r, 150));
+    if (closed || !S.owned.length || used.result >= REACTIONS.result) return;
+    const row = emojiRow(S.owned, {
+      onPick: (it) => {
+        row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        sendReaction(it, (done) => {
+          if (done) box.replaceChildren(h('p', { class: 'muted small' }, 'Emoji geschickt ✓'));
+          else row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        });
+      },
+    });
+    box.append(h('p', { class: 'muted small' }, 'Noch ein Emoji hinterherschicken?'), row);
+    box.hidden = false;
   }
 
   // Zurück-Taste (Android): während des Spiels nicht versehentlich die App verlassen
@@ -226,6 +340,8 @@ export function openGame(root, matchId, { onExit, onFinished }) {
   const channel = sb.channel('match-' + matchId)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'matches', filter: `id=eq.${matchId}` },
       (p) => apply(p.new))
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reactions', filter: `match_id=eq.${matchId}` },
+      (p) => onReaction(p.new))
     .subscribe();
   beat = setInterval(refresh, 3000);
   ui = setInterval(tick, 250);
@@ -237,6 +353,8 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     if (closed) return;
     closed = true;
     if (beat) clearInterval(beat);
+    if (rxPoll) clearInterval(rxPoll);
+    if (tray) tray.close();
     clearInterval(ui);
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('popstate', onPop);

@@ -27,3 +27,12 @@ export const GAMES = [
 export const TURN_SECONDS = 20;
 export const AWAY_SECONDS = 60;
 export const CHALLENGE_SECONDS = 30;
+
+// Emojis pro Spiel: im Spiel / auf dem Ergebnis-Bildschirm (muss zur Datenbank passen)
+export const REACTIONS = { game: 3, result: 1 };
+
+// Akzentfarben für Seasons (der Admin wählt eine beim Start)
+export const SEASON_COLORS = [
+  ['Rot', '#FF6B6B'], ['Orange', '#FFA94D'], ['Gelb', '#FFE066'], ['Grün', '#69DB7C'],
+  ['Türkis', '#3BC9DB'], ['Blau', '#4DABF7'], ['Lila', '#B197FC'], ['Pink', '#F783AC'],
+];

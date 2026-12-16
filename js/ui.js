@@ -17,6 +17,12 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// Wie el.append(), lässt aber leere Teile (null/false) einfach weg
+export function add(el, ...kids) {
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c);
+  return el;
+}
+
 let toastTimer;
 export function toast(msg, ms = 2800) {
   const t = document.getElementById('toast');
@@ -48,12 +54,72 @@ export function closeAllModals() {
   document.getElementById('modal-root').innerHTML = '';
 }
 
-export function nameTag(p, { big = false } = {}) {
+// Krone 👑 für den Sieger der zuletzt beendeten Season
+let crownId = null;
+export function setCrown(id) { crownId = id || null; }
+export const hasCrown = (id) => !!id && id === crownId;
+export const crownHolder = () => crownId;
+
+// Name mit Emoji. link: antippen öffnet das Profil (meldet 'sc:profile' an die App)
+export function nameTag(p, { big = false, link = false } = {}) {
   if (!p) return h('span', { class: 'name' }, '?');
-  return h('span', { class: 'nametag' + (big ? ' big' : '') },
+  const gone = !!p.deleted_at;
+  const tap = link && !gone && p.id;
+  const el = h(tap ? 'button' : 'span', { class: 'nametag' + (big ? ' big' : '') + (tap ? ' tap' : '') + (gone ? ' gone' : '') },
     h('span', { class: 'emoji' }, p.emoji),
-    h('span', { class: 'name', style: { color: p.color } }, p.name));
+    h('span', { class: 'name', style: { color: p.color } }, p.name),
+    hasCrown(p.id) ? h('span', { class: 'crown', title: 'Champion der letzten Season' }, '👑') : null);
+  if (tap) {
+    el.type = 'button';
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.dispatchEvent(new CustomEvent('sc:profile', { detail: p.id }));
+    });
+  }
+  return el;
 }
+
+// Umschalter wie [Season | Ewig | Archiv]
+export function segmented(options, value, onChange) {
+  const box = h('div', { class: 'seg' });
+  const draw = (v) => {
+    box.innerHTML = '';
+    for (const [id, label] of options) {
+      box.append(h('button', { class: 'seg-btn' + (id === v ? ' on' : ''), type: 'button', onclick: () => { draw(id); onChange(id); } }, label));
+    }
+  };
+  draw(value);
+  return box;
+}
+
+// Datum/Zeit auf Deutsch (Uhrzeit von Berlin)
+const TZ = 'Europe/Berlin';
+export function fmtDate(v, withYear = true) {
+  const t = ts(v);
+  if (Number.isNaN(t)) return '';
+  return new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', ...(withYear ? { year: 'numeric' } : {}) }).format(t);
+}
+export function fmtDateTime(v) {
+  const t = ts(v);
+  if (Number.isNaN(t)) return '';
+  return new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(t);
+}
+// Letzter Tag einer Season (sie endet um Mitternacht danach)
+export function lastDay(endsAt) {
+  const t = ts(endsAt);
+  return Number.isNaN(t) ? '' : fmtDate(t - 60 * 1000);
+}
+// „noch 12 Tage 4 Std“ usw.
+export function leftText(ms) {
+  if (!(ms > 0)) return 'vorbei';
+  const min = Math.floor(ms / 60000), hrs = Math.floor(min / 60), days = Math.floor(hrs / 24);
+  if (days >= 2) return `${days} Tage ${hrs % 24} Std`;
+  if (days === 1) return `1 Tag ${hrs % 24} Std`;
+  if (hrs >= 1) return `${hrs} Std ${min % 60} Min`;
+  if (min >= 1) return `${min} Min`;
+  return 'unter 1 Min';
+}
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export const LOGO_SVG = `<svg viewBox="-110 -110 220 220" aria-hidden="true"><defs><g id="sab" fill="currentColor"><path d="M -5 38 C -6 -10 -2 -58 13 -98 C 9 -66 7 -26 6 38 Z"/><path d="M 1 -60 C 3 -30 3 0 2 34" stroke="#000" stroke-width="1.6" fill="none"/><rect x="-24" y="37" width="48" height="7" rx="3.5"/><rect x="-5" y="44" width="10" height="34" rx="3"/><path d="M 22 44 C 32 60 24 80 8 84" stroke="currentColor" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="0" cy="85" r="7"/></g></defs><use href="#sab" transform="translate(0 -4) rotate(38)"/><use href="#sab" transform="translate(0 -4) scale(-1 1) rotate(38)"/></svg>`;
 
@@ -89,6 +155,29 @@ const ERRORS = {
   quiz_unavailable: 'Keine Quiz-Fragen gefunden – bitte das Datenbank-Update ausführen.',
   too_early: 'Das ging zu schnell – das Rennen läuft noch.',
   bad_item: 'Ungültiges Symbol.',
+  // Seasons, Shop, Admin
+  not_admin: 'Das darf nur der Admin.',
+  wrong_pin: 'Falsche PIN.',
+  season_name: 'Der Season-Name muss 2 bis 30 Zeichen lang sein.',
+  season_motto: 'Das Motto darf höchstens 80 Zeichen lang sein.',
+  season_end: 'Bitte ein Enddatum ab morgen wählen (höchstens gut ein Jahr).',
+  season_running: 'Es läuft noch eine Season. Eine neue geht erst nach ihrem Ende.',
+  no_season: 'Gerade läuft keine Season.',
+  emoji_exists: 'Dieses Emoji gibt es schon im Shop.',
+  bad_items: 'Bitte jedes Season-Emoji mit Preis (1 bis 99 Tokens) angeben.',
+  bad_price: 'Der Preis muss zwischen 1 und 99 Tokens liegen.',
+  unknown_item: 'Dieses Emoji gibt es nicht mehr.',
+  not_for_sale: 'Dieses Emoji kann man nicht kaufen.',
+  sold_out: 'Ausverkauft – das gab es nur in einer früheren Season.',
+  not_yet: 'Das gibt es erst ab Season 1.',
+  already_owned: 'Das Emoji hast du schon.',
+  not_enough_tokens: 'Dafür hast du nicht genug Tokens.',
+  not_owned: 'Dieses Emoji gehört dir nicht.',
+  no_reactions_left: 'Keine Emojis mehr übrig für dieses Spiel.',
+  text_length: 'Die Ankündigung darf höchstens 300 Zeichen lang sein.',
+  unknown_player: 'Diesen Spieler gibt es nicht mehr.',
+  unknown_challenge: 'Diese Herausforderung gibt es nicht mehr.',
+  self: 'Das geht nicht bei dir selbst.',
 };
 
 export function errorText(err) {

@@ -2,7 +2,7 @@
 // Ablauf: warten, bis beide die Strecke geladen haben → Countdown 3-2-1 → Rennen bis ins Ziel.
 // Strecke und Physik stecken in jump-engine.js. Die Figur des Gegners kommt live über einen
 // Funk-Kanal; hakt der, gibt es den Fortschritt und die Störaktionen trotzdem über den Server.
-import { sb } from './app.js';
+import { sb } from './core.js';
 import { h, ts, LOGO_SVG } from './ui.js';
 import * as E from './jump-engine.js';
 
@@ -12,17 +12,25 @@ const SEND_HEIGHT = 2.5;              // so oft meldet das Handy die Höhe an de
 const LIMIT = 180;                    // nach 3 Minuten ist Schluss
 const PAPER = '#fbfaf6';
 const INK = '#111';
+const GOLD = '#f2c94c';
+const OPEN_TIME = 0.9;                // so lange springt eine Truhe auf (s)
 const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 const TEXT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 // Nur zum Testen auf dem eigenen Rechner: der Computer steuert (nie auf der echten Seite)
 const AUTO = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('sc_autopilot') === '1';
 
+// Inhalt der Schatztruhen (practice: Text beim Üben, da gibt es keinen Gegner)
 const KIND = {
-  freeze: { icon: '❄️', name: 'das Einfrieren', sent: (o) => `❄️ ${o} hängt 2 Sekunden fest!`, got: (o) => `❄️ ${o} hat dich eingefroren!` },
-  ink:    { icon: '🖋️', name: 'den Tintenklecks', sent: (o) => `🖋️ Tintenklecks für ${o}!`, got: (o) => `🖋️ Tintenklecks von ${o}!` },
-  swap:   { icon: '🔄', name: 'das Vertauschen', sent: (o) => `🔄 ${o} lenkt jetzt verkehrt herum!`, got: (o) => `🔄 ${o} hat links und rechts vertauscht!` },
-  heavy:  { icon: '🪨', name: 'das Schwer-Machen', sent: (o) => `🪨 ${o} ist jetzt schwer!`, got: (o) => `🪨 ${o} hat dich schwer gemacht!` },
-  shield: { icon: '🛡️', name: 'Schild', sent: () => '🛡️ Schild! Die nächste Störaktion prallt ab.' },
+  freeze: { icon: '❄️', name: 'das Einfrieren', sent: (o) => `❄️ ${o} hängt 2 Sekunden fest!`, got: (o) => `❄️ ${o} hat dich eingefroren!`,
+    practice: '❄️ Einfrieren – im Rennen hängt dein Gegner jetzt 2 s fest' },
+  ink:    { icon: '🖋️', name: 'den Tintenklecks', sent: (o) => `🖋️ Tintenklecks für ${o}!`, got: (o) => `🖋️ Tintenklecks von ${o}!`,
+    practice: '🖋️ Tintenklecks – im Rennen sieht dein Gegner 3 s fast nichts' },
+  swap:   { icon: '🔄', name: 'das Vertauschen', sent: (o) => `🔄 ${o} lenkt jetzt verkehrt herum!`, got: (o) => `🔄 ${o} hat links und rechts vertauscht!`,
+    practice: '🔄 Vertauschen – im Rennen lenkt dein Gegner 4 s verkehrt herum' },
+  heavy:  { icon: '🪨', name: 'das Schwer-Machen', sent: (o) => `🪨 ${o} ist jetzt schwer!`, got: (o) => `🪨 ${o} hat dich schwer gemacht!`,
+    practice: '🪨 Schwer – im Rennen springt dein Gegner 4 s nur ⅔ so hoch' },
+  shield: { icon: '🛡️', name: 'Schild', sent: () => '🛡️ Schild! Die nächste Störaktion prallt ab.',
+    practice: '🛡️ Schild! Die nächste Störaktion prallt ab.' },
 };
 
 const secs = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
@@ -78,6 +86,7 @@ export function createView(ctx) {
   const log = [];           // alle Meldungen (nur für Tests)
   const seenHits = new Set();
   const springAt = new Map(); // Plattform-ID -> Zeitpunkt (Feder-Animation)
+  const opened = [];        // aufspringende Schatztruhen { it, t }
   const crumbs = [];        // Bruchstücke zerbrochener Plattformen
   let blots = [];           // Tintenkleckse
   const opp = { snaps: [], h: 0, fin: false, lastMsg: -1e9, frozen: false };
@@ -286,6 +295,8 @@ export function createView(ctx) {
     else if (e.e === 'fall') say(e.k ? `Runtergefallen – weiter an Fahne ${e.k}` : 'Runtergefallen – zurück zum Start', 2);
     else if (e.e === 'item') {
       const it = e.it;
+      opened.push({ it, t });
+      if (ctx.practice) { say(KIND[it.k].practice, 2.4); return; }
       say(KIND[it.k].sent(oppName()), 2.2);
       if (it.k !== 'shield') send('hit', { from: meN(), id: it.id, k: it.k });
       sendItem(it, 0);
@@ -407,24 +418,20 @@ export function createView(ctx) {
       g.fillRect(sx(c.x) - 1.6 * k, sy(c.y - c.vy * age - 60 * age * age) - 0.8 * k, 3.2 * k, 1.6 * k);
       g.globalAlpha = 1;
     }
-    // Überraschungs-Symbole
+    // Schatztruhen: schweben leicht und leuchten golden
+    const at = now / 1000;
     for (const it of tr.items) {
       if (rn.got.has(it.id) || !visible(it.y)) continue;
-      const Y = sy(it.y + Math.sin(tt * 3 + it.id) * 1.2);
-      wrapDraw(it.x, 5, (x) => {
-        g.beginPath();
-        g.arc(sx(x), Y, 4.6 * k, 0, Math.PI * 2);
-        g.fillStyle = '#fff';
-        g.fill();
-        g.lineWidth = 0.9 * k;
-        g.strokeStyle = INK;
-        g.stroke();
-        g.fillStyle = INK;
-        g.font = `900 ${5.6 * k}px ${TEXT_FONT}`;
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('?', sx(x), Y + 0.3 * k);
-      });
+      const Y = sy(it.y + Math.sin(at * 2.2 + it.id) * 1.1);
+      wrapDraw(it.x, 9, (x) => drawChest(sx(x), Y, k, at + it.id * 0.7, 0));
+    }
+    // … und springen auf, wenn man reinspringt: das Symbol fliegt heraus
+    for (let i = opened.length - 1; i >= 0; i--) {
+      const o = opened[i], age = tt - o.t;
+      if (age > OPEN_TIME || age < -0.05) { opened.splice(i, 1); continue; }
+      if (!visible(o.it.y)) continue;
+      const Y = sy(o.it.y);
+      wrapDraw(o.it.x, 9, (x) => drawChest(sx(x), Y, k, at, Math.max(0, age), KIND[o.it.k].icon));
     }
 
     // Gegner (halb durchsichtig) – oder ein Pfeil am Rand, wenn er gerade nicht im Bild ist
@@ -481,6 +488,64 @@ export function createView(ctx) {
     }
 
     drawHud(t, now, w, H, k);
+  }
+
+  // Schatztruhe (schwarz wie Tinte, mit goldenem Leuchten). open > 0: springt gerade auf (Sekunden)
+  function drawChest(X, Y, k, glowT, open, icon) {
+    const p = open ? Math.min(1, open / OPEN_TIME) : 0;
+    const fade = open ? Math.max(0, 1 - Math.max(0, p - 0.55) / 0.45) : 1;
+    const pulse = open ? 1 + p : 0.78 + 0.22 * Math.sin(glowT * 3.4);
+    // Leuchten
+    const R = (open ? 9 + 9 * p : 8.5) * k;
+    const gr = g.createRadialGradient(X, Y, 0, X, Y, R);
+    gr.addColorStop(0, `rgba(255, 214, 90, ${Math.min(1, 0.8 * pulse) * fade})`);
+    gr.addColorStop(0.55, `rgba(255, 190, 40, ${0.28 * pulse * fade})`);
+    gr.addColorStop(1, 'rgba(255, 190, 40, 0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(X, Y, R, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = fade;
+    // Kiste
+    const w = 9 * k, bh = 5 * k, top = Y - 1.2 * k;
+    g.fillStyle = INK;
+    roundRect(X - w / 2, top, w, bh, 0.9 * k);
+    g.fill();
+    g.fillStyle = GOLD;
+    g.fillRect(X - w / 2, top + bh * 0.42, w, 0.6 * k);
+    roundRect(X - 0.9 * k, top + 0.5 * k, 1.8 * k, 2.2 * k, 0.4 * k);
+    g.fill();
+    // Deckel (gewölbt) – beim Öffnen klappt er nach hinten auf
+    g.save();
+    const hx = X - w / 2 - 0.3 * k;
+    g.translate(hx, top);
+    if (open) g.rotate(-Math.min(1, open / 0.18) * 1.95);
+    const lw = w + 0.6 * k;
+    g.fillStyle = INK;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(0, -3.2 * k, lw / 2, -3.2 * k);
+    g.quadraticCurveTo(lw, -3.2 * k, lw, 0);
+    g.closePath();
+    g.fill();
+    g.fillStyle = GOLD;
+    g.fillRect(0, -0.7 * k, lw, 0.7 * k);
+    g.restore();
+    g.globalAlpha = 1;
+    if (!open) return;
+    // Funken
+    g.fillStyle = GOLD;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.4, d = (3 + 9 * p) * k;
+      g.globalAlpha = Math.max(0, 1 - p * 1.2);
+      g.beginPath(); g.arc(X + Math.cos(a) * d, top - 2 * k + Math.sin(a) * d * 0.7, 0.7 * k, 0, Math.PI * 2); g.fill();
+    }
+    // Symbol fliegt heraus
+    const ease = 1 - (1 - p) * (1 - p);
+    g.globalAlpha = p < 0.6 ? 1 : Math.max(0, 1 - (p - 0.6) / 0.4);
+    g.font = `${(4 + 4.5 * ease) * k}px ${EMOJI_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(icon || '✨', X, top - 3 * k - ease * 13 * k);
+    g.globalAlpha = 1;
   }
 
   // Läuft gerade eine Wirkung (Einfrieren, Tinte …)? Vor dem Start nie.
@@ -708,7 +773,7 @@ export function createView(ctx) {
       tr = E.makeTrack(Number(s.seed), Number(s.goal) || 2100);
       rn = E.newRunner();
       if (s.phase === 'race') restore(s);
-      if (!chan && m.status === 'active') openChannel(m.id);
+      if (!chan && m.status === 'active' && !ctx.practice) openChannel(m.id);
       if (!raf) { fit(); raf = requestAnimationFrame(frame); }
     }
     const mine = ctx.me.emoji || '🙂', theirs = (ctx.opponent && ctx.opponent.emoji) || '❔';
