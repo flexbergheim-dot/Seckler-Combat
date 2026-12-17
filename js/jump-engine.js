@@ -21,6 +21,8 @@ export const OWN_GOAL = 0.2;        // Eigentor: etwa jede 5. Störaktion trifft
 export const WIND = 45;             // Windstoß: so schnell weht es einen zur Seite
 export const JET = { time: 1, v: 130 }; // Mini-Jetpack: 1 s mit festem Tempo nach oben (≈ Federhöhe)
 export const REGROW = 5;            // Fallen: die Plattform wächst nach 5 s nach
+export const TRAP_SPRING = 0.5;     // Fallen-Federn: etwa jede 2. Feder bricht samt Plattform weg
+export const CRUMBLE = 6;           // so viele heimlich morsche Plattformen pro Rennen
 export const BOOST_JUMPS = 3;       // so viele Sprünge hält ein Booster
 export const BOOST_EVERY = 10;      // Sekunden deutlich hinten -> Booster
 export const RESPAWN = 0.8;         // kurze Pause nach dem Runterfallen
@@ -145,14 +147,14 @@ export function makeTrack(seed, goal, opts = {}) {
   // Ab hier ein zweiter Zufallsstrom: so bleibt die Strecke oben genau dieselbe wie in älteren Versionen
   const r2 = rng((seed ^ 0x5bd1e995) >>> 0);
   const between2 = (a, b) => a + (b - a) * r2();
-  // Fallen-Federn: etwa jede 4. Feder bricht samt Plattform weg
-  for (const p of plats) if (p.spring != null && r2() < 0.25) p.trap = true;
-  // Ein paar normale Plattformen sind heimlich morsch (etwa 3 pro Rennen, nicht zu dicht beieinander)
+  // Fallen-Federn: etwa jede 2. Feder bricht samt Plattform weg
+  for (const p of plats) if (p.spring != null && r2() < TRAP_SPRING) p.trap = true;
+  // Ein paar normale Plattformen sind heimlich morsch (CRUMBLE pro Rennen, nicht zu dicht beieinander)
   const soft = plats.filter((p) => p.t === 'n' && p.spring == null && p.y > 80 && p.y < goal - 40);
   const crumbly = [];
-  for (let tries = 0; tries < 40 && crumbly.length < 3 && soft.length; tries++) {
+  for (let tries = 0; tries < 120 && crumbly.length < CRUMBLE && soft.length; tries++) {
     const p = soft[Math.floor(r2() * soft.length)];
-    if (crumbly.every((q) => Math.abs(q.y - p.y) > 160)) { p.crumble = true; crumbly.push(p); }
+    if (crumbly.every((q) => Math.abs(q.y - p.y) > 120)) { p.crumble = true; crumbly.push(p); }
   }
   // Bierflasche an einer schweren Stelle: abseits auf einer Mini-Plattform, hoch über einer Feder
   // oder über einer brüchigen Plattform

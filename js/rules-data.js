@@ -30,18 +30,18 @@ export const EARN_GAME = [
   ['🍻', 'Sixpack im Quiz: alle 7 Fragen richtig', '+6'],
   ['🚢', 'Schiffe versenken gewinnen und dabei nur 1 eigenes Schiff verlieren', '+1'],
   ['🚢', 'Weiße Weste: Schiffe versenken gewinnen, ohne dass eins deiner Schiffe sinkt', '+2'],
-  ['🍻', 'Sixpack bei Schiffe versenken: gewinnen, ohne dass deine Schiffe auch nur einmal getroffen werden – die Weiße Weste gibt es dazu', '+6'],
+  ['🍻', 'Sixpack bei Schiffe versenken: gewinnen, ohne dass deine Schiffe auch nur einmal getroffen werden', '+6'],
   ['🔴', 'Blitzsieg: 4 gewinnt mit 7 oder 8 eigenen Steinen gewinnen', '+1'],
   ['🍻', 'Sixpack bei 4 gewinnt: mit höchstens 6 eigenen Steinen gewinnen', '+6'],
   ['🦘', 'Ohne Absturz: Hüpf-Rennen gewinnen, ohne einmal runterzufallen', '+1'],
-  ['🍻', 'Sixpack beim Hüpf-Rennen: gewinnen, ohne runterzufallen und ohne eine einzige Truhe – Ohne Absturz gibt es dazu', '+6'],
+  ['🍻', 'Sixpack beim Hüpf-Rennen: gewinnen, ohne runterzufallen und ohne eine einzige Truhe', '+6'],
   ['🏃', 'Marathon: bei „Nicklas sucht“ nach mehr als 2 Minuten gewinnen', '+1'],
-  ['🍻', 'Sixpack bei „Nicklas sucht“: nach mehr als 2 Minuten gewinnen, ohne eine Truhe geöffnet zu haben – den Marathon gibt es dazu', '+6'],
+  ['🍻', 'Sixpack bei „Nicklas sucht“: nach mehr als 2 Minuten gewinnen, ohne eine Truhe geöffnet zu haben', '+6'],
 ];
 export const EARN_NOTES = [
   'Bierflaschen gibt es in Wertungs- und Freundschaftsspielen, beim Üben nicht.',
   'Alles andere – Boni, Sixpacks, Siege, Serien, Trostpreis und Rekorde – gibt es nur in Wertungsspielen.',
-  'Zum Sixpack gibt es Weiße Weste, Ohne Absturz und Marathon dazu. Im Quiz und bei 4 gewinnt gibt es dagegen nur das Sixpack (nicht noch +1). Königsmörder und Rekorde gibt es immer obendrauf.',
+  'Von den Stufen eines Spiels gibt es nur die höchste: Wer ein Sixpack holt, bekommt nicht noch die +1 oder +2 dazu. Königsmörder und Rekorde gibt es trotzdem.',
   'Die Boni fürs Gewinnen gibt es nur, wenn du wirklich gewinnst – nicht, wenn der andere aufgibt oder die App verlässt. Die Quiz-Boni bekommt ihr beide, egal wer gewinnt – wenn alle 7 Fragen gespielt wurden.',
 ];
 
@@ -64,7 +64,7 @@ export const RULES = {
       'Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg –, gewinnt.',
       'Ist das Feld voll und keiner hat 4 in einer Reihe, ist es unentschieden.',
       'In etwa jedem 2. Spiel steht in der oberen Hälfte eine Bierflasche: Wessen Stein dort landet, bekommt +1 Bier.',
-      'Nur in Wertungsspielen: Gewinnst du mit 7 oder 8 eigenen Steinen, gibt es +1 Bier (Blitzsieg) – mit höchstens 6 Steinen sogar ein Sixpack (+6 Bier).',
+      'Nur in Wertungsspielen: Gewinnst du mit 7 oder 8 eigenen Steinen, gibt es +1 Bier (Blitzsieg) – mit höchstens 6 Steinen sogar ein Sixpack (+6 Bier statt +1).',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Steine`] },
     tutorial: [
@@ -83,7 +83,7 @@ export const RULES = {
       'Für jeden Schuss hast du 20 Sekunden – sonst schießt die App zufällig für dich.',
       'Wer zuerst alle Schiffe des Gegners versenkt, gewinnt.',
       'In etwa jedem 2. Spiel ist eine Bierflasche versteckt – auf beiden Meeren im selben Feld und immer auf Wasser: nie auf einem Schiff und fast immer auch nicht direkt daneben, damit ihr beide sie erreichen könnt. Wer dieses Feld zuerst beschießt, bekommt +1 Bier. Es ist ein ganz normaler Schuss. Findet sie keiner, wird sie am Ende gezeigt.',
-      'Nur in Wertungsspielen: Gewinnst du und hast nur 1 Schiff verloren, gibt es +1 Bier. Ohne ein einziges versenktes Schiff (Weiße Weste) gibt es +2 Bier – und wurde keins deiner Schiffe auch nur getroffen, kommt ein Sixpack dazu (+6 Bier, zusammen +8).',
+      'Nur in Wertungsspielen: Gewinnst du und hast nur 1 Schiff verloren, gibt es +1 Bier. Ohne ein einziges versenktes Schiff (Weiße Weste) gibt es +2 Bier – und wurde keins deiner Schiffe auch nur getroffen, sogar ein Sixpack (+6 Bier statt +2).',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Schüsse`] },
     tutorial: [
@@ -102,7 +102,7 @@ export const RULES = {
       'Jede richtige Antwort gibt einen Punkt. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.',
       'Themen pro Spiel: 2 × Liebe & Sex, 2 × Körper & Klo und 3 Fragen aus den anderen Themen.',
       'In etwa jedem 2. Spiel ist eine der Fragen eine Bierflaschen-Frage: Wer sie richtig beantwortet, bekommt +1 Bier – habt ihr beide recht, der Schnellere.',
-      'Nur in Wertungsspielen, für euch beide, egal wer gewinnt: 4 bis 6 richtige Antworten +1 Bier, alle 7 richtig ein Sixpack (+6 Bier).',
+      'Nur in Wertungsspielen, für euch beide, egal wer gewinnt: 4 bis 6 richtige Antworten +1 Bier, alle 7 richtig ein Sixpack (+6 Bier statt +1).',
     ],
     records: { best: ['🧠', 'Meiste richtige Antworten', (v, times) => `${v} von 7${v >= 7 && times > 1 ? ` · ${times}×` : ''}`] },
     tutorial: [
@@ -125,7 +125,7 @@ export const RULES = {
       'Wer weit hinten liegt, bekommt alle 10 Sekunden einen ⚡ Booster: 3 höhere, schnellere Sprünge.',
       'In etwa jedem 2. Rennen schwebt irgendwo an einer schwer erreichbaren Stelle eine Bierflasche: Wer sie zuerst berührt, bekommt +1 Bier – beim anderen ist sie dann weg.',
       'Wer zuerst im Ziel ist, gewinnt. Unentschieden ist es nur bei exakt gleicher Zeit auf die Zehntelsekunde (z. B. 61,3 s und 61,3 s – bei 61,3 s gegen 61,4 s gewinnt der Schnellere) oder wenn nach 3 Minuten keiner im Ziel ist.',
-      'Nur in Wertungsspielen: Gewinnst du, ohne einmal runterzufallen, gibt es +1 Bier (Ohne Absturz) – hast du dabei auch keine einzige Truhe benutzt, kommt ein Sixpack dazu (+6 Bier, zusammen +7).',
+      'Nur in Wertungsspielen: Gewinnst du, ohne einmal runterzufallen, gibt es +1 Bier (Ohne Absturz) – hast du dabei auch keine einzige Truhe benutzt, sogar ein Sixpack (+6 Bier statt +1).',
     ],
     records: { fast: ['⚡', 'Bestzeit', (v) => `${(Math.round(v / 100) / 10).toFixed(1).replace('.', ',')} s`] },
     practice: true,
@@ -151,7 +151,7 @@ export const RULES = {
       '🔦 Rampenlicht: 3 Sekunden lang schützt ein Drittel der Hindernisse keinen – bei euch beiden, auch dich selbst. Diese Hindernisse leuchten und werden durchsichtig, und oben steht, von wem das Rampenlicht kommt.',
       'Wer zuerst entdeckt wird, verliert. Werdet ihr in derselben Zehntelsekunde entdeckt, ist es unentschieden – genauso, wenn Nicklas nach 3 Minuten keinen entdeckt hat.',
       'In etwa jedem 2. Spiel taucht nach 20–40 Sekunden eine Bierflasche auf, 2–3 Kästchen hinter Nicklas: Wer sie zuerst erreicht, bekommt +1 Bier – beim anderen ist sie dann weg.',
-      'Nur in Wertungsspielen: Gewinnst du nach mehr als 2 Minuten, gibt es +1 Bier (Marathon) – hast du dabei keine einzige Truhe geöffnet, kommt ein Sixpack dazu (+6 Bier, zusammen +7).',
+      'Nur in Wertungsspielen: Gewinnst du nach mehr als 2 Minuten, gibt es +1 Bier (Marathon) – hast du dabei keine einzige Truhe geöffnet, sogar ein Sixpack (+6 Bier statt +1).',
       'Am Ende kommt die Enthüllung: Die letzten 3 Sekunden laufen in Zeitlupe noch einmal ab, und der Lichtkegel blitzt rot auf, wenn er jemanden erwischt.',
     ],
     records: { best: ['🫣', 'Längstes Versteck', (v) => hiddenTime(v)] },

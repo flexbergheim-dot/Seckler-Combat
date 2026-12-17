@@ -488,16 +488,15 @@ returns jsonb language sql stable security definer set search_path = public, pri
 $$;
 
 -- Bier-Boni am Ende eines Wertungsspiels (in Freundschaftsspielen gibt es nur die versteckte Bierflasche).
--- Sixpack (+6) für überkrasse Leistungen. Ist der kleinere Bonus eine eigene Leistung (Weiße Weste, Ohne Absturz,
--- Marathon), gibt es ihn zum Sixpack dazu; ist er nur eine kleinere Stufe derselben Sache (Quiz, 4 gewinnt), nicht.
---   Quiz (für beide, wenn alle 7 Fragen gespielt wurden): 7 richtig Sixpack +6 · sonst 4–6 richtig +1
+-- Je Spiel bekommt man von den Stufen eines Spiels nur die höchste (Sixpack statt +1 / +2):
+--   Quiz (für beide, wenn alle 7 Fragen gespielt wurden): 7 richtig Sixpack +6 · 4–6 richtig +1
 --   nur bei einem echten Sieg (nicht wenn der andere aufgibt oder weggeht):
---   Schiffe versenken: kein eigenes Schiff versenkt (Weiße Weste) +2 · genau 1 eigenes Schiff versenkt +1;
---     dazu Sixpack +6, wenn die eigenen Schiffe kein einziges Mal getroffen wurden (zusammen +8)
---   4 gewinnt: höchstens 6 eigene Steine Sixpack +6 · sonst 7 oder 8 Steine (Blitzsieg) +1
---   Hüpf-Rennen: ohne Absturz +1; dazu Sixpack +6, wenn dabei auch keine Truhe benutzt wurde (zusammen +7)
---   Nicklas sucht: nach mehr als 2 Minuten (Marathon) +1; dazu Sixpack +6, wenn dabei keine Truhe geöffnet
---     wurde (zusammen +7)
+--   Schiffe versenken: kein einziger Treffer auf die eigenen Schiffe Sixpack +6
+--     · kein eigenes Schiff versenkt (Weiße Weste) +2 · genau 1 eigenes Schiff versenkt +1
+--   4 gewinnt: höchstens 6 eigene Steine Sixpack +6 · 7 oder 8 Steine (Blitzsieg) +1
+--   Hüpf-Rennen: ohne Absturz und ohne eine Truhe Sixpack +6 · ohne Absturz +1
+--   Nicklas sucht: nach mehr als 2 Minuten, ohne eine Truhe geöffnet zu haben, Sixpack +6
+--     · nach mehr als 2 Minuten (Marathon) +1
 --   Königsmörder (Sieg gegen den Season-Ersten) +1 · neuer Rekord +3
 -- p_kings: wer vor diesem Spiel die laufende Season anführte; p_rec: Rekorde vor diesem Spiel
 create or replace function private.match_bonus(p_match uuid, p_kings uuid[], p_rec jsonb)
@@ -524,10 +523,9 @@ begin
     end if;
     if won then
       if m.game = 'battleship' then
-        -- kein einziger Treffer auf die eigenen Schiffe: Sixpack (zusätzlich zur Weißen Weste)
-        if jsonb_array_length(coalesce(s->('hits' || o), '[]'::jsonb)) = 0 then perform private.award(pid, 6, 'six', ref); end if;
         v := jsonb_array_length(coalesce(s->('sunk' || o), '[]'::jsonb));   -- eigene Schiffe, die versenkt wurden
-        if v = 0 then perform private.award(pid, 2, 'clean', ref);
+        if jsonb_array_length(coalesce(s->('hits' || o), '[]'::jsonb)) = 0 then perform private.award(pid, 6, 'six', ref);
+        elsif v = 0 then perform private.award(pid, 2, 'clean', ref);
         elsif v = 1 then perform private.award(pid, 1, 'onesunk', ref);
         end if;
       elsif m.game = 'connect4' then
@@ -536,15 +534,14 @@ begin
         elsif v <= 8 then perform private.award(pid, 1, 'blitz', ref);
         end if;
       elsif m.game = 'jump' and s->>('falls' || n) is not null and (s->>('falls' || n))::int = 0 then
-        -- ohne Absturz und dazu ohne eine einzige Truhe: Sixpack (zusätzlich zu Ohne Absturz)
-        if jsonb_array_length(coalesce(s->('items' || n), '[]'::jsonb)) = 0 then perform private.award(pid, 6, 'six', ref); end if;
-        perform private.award(pid, 1, 'nofall', ref);
+        if jsonb_array_length(coalesce(s->('items' || n), '[]'::jsonb)) = 0 then perform private.award(pid, 6, 'six', ref);
+        else perform private.award(pid, 1, 'nofall', ref);
+        end if;
       elsif m.game = 'hide' and coalesce((s->>('f' || o))::int, 0) > 120000 then
-        -- Marathon und dazu keine Truhe geöffnet: Sixpack (zusätzlich zum Marathon)
         if not exists (select 1 from jsonb_array_elements(coalesce(s->'chests', '[]'::jsonb)) e where (e->>'by')::int = n)
           then perform private.award(pid, 6, 'six', ref);
+          else perform private.award(pid, 1, 'marathon', ref);
         end if;
-        perform private.award(pid, 1, 'marathon', ref);
       end if;
       if opp = any(coalesce(p_kings, '{}'::uuid[])) then
         perform private.award(pid, 1, 'king', ref);

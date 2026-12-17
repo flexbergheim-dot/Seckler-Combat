@@ -36,7 +36,7 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - Wie oft eine Bierflasche im Spiel steckt (jetzt etwa jedes 2. Spiel): `v_bottle` in
   `public.respond_challenge`; Bier-Boni und Sixpacks: `private.match_bonus`; Siegesserie: `private.sync_tokens`;
   Texte dazu in `js/rules-data.js` (`EARN`, `EARN_GAME`, `SIXPACK_WHY`)
-- Hüpf-Rennen: Eigentor-Chance, Dauer der Störaktionen, Nachwachsen der Fallen: oben in `js/jump-engine.js`
+- Hüpf-Rennen: Eigentor-Chance, Dauer der Störaktionen, Anzahl und Nachwachsen der Fallen: oben in `js/jump-engine.js`
 - Nicklas sucht: Größe des Lichtkegels, Tempo, Truhen, wie oft Hindernisse verschwinden: oben in
   `js/hide-engine.js` (Truhen-Zeiten und Spieldauer stehen auch in `public.hide_chest` bzw.
   `private.hide_start` in `supabase/setup.sql`)
@@ -71,8 +71,8 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   Störaktion abwehrt. Neu: 🌬️ Windstoß (weht den Gegner 3 s zur Seite), 🔦 Licht aus (3 s alles
   schwarz bis auf einen Lichtkreis um die eigene Figur), 💣 Falltür (die nächste Plattform des Gegners bricht weg) und 🚀 Mini-Jetpack (ein
   Stück nach oben, etwa so hoch wie eine Feder). Etwa jede 5. Störaktion ist ein Eigentor und trifft
-  einen selbst (das Schild fängt auch das ab). Etwa jede 4. Feder ist eine Falle und bricht, dazu
-  gibt es pro Rennen etwa 3 morsche Plattformen, die normal aussehen, aber beim ersten Sprung
+  einen selbst (das Schild fängt auch das ab). Etwa jede 2. Feder ist eine Falle und bricht, dazu
+  gibt es pro Rennen 6 morsche Plattformen, die normal aussehen, aber beim ersten Sprung
   wegbrechen; beides wächst nach 5 Sekunden nach. Beide haben dieselben Fallen an denselben Stellen.
   Wer mehr als einen Fahnen-Abschnitt hinten liegt, bekommt alle 10 Sekunden einen Booster ⚡
   (3 höhere, schnellere Sprünge). Wer zuerst im Ziel ist, gewinnt; unentschieden nur bei genau
@@ -125,16 +125,14 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   Quiz eine 🍺-Frage (wer richtig antwortet, bei beiden der Schnellere), Hüpf-Rennen an einer
   kniffligen Stelle der Strecke, Nicklas sucht nach 20–40 Sekunden 2–3 Kästchen hinter Nicklas.
   Beide sehen ein Pop-up, wer sie hat.
-- Boni gibt es nur in Wertungsspielen (in Freundschaftsspielen nur die Bierflasche).
-  🍻 Sixpack = +6 Bier, groß auf beiden Handys mit Bierregen. Weiße Weste, Ohne Absturz und Marathon
-  gibt es zum Sixpack dazu; im Quiz und bei 4 gewinnt gibt es nur das Sixpack (nicht noch +1):
+- Boni gibt es nur in Wertungsspielen (in Freundschaftsspielen nur die Bierflasche). Je Spiel zählt
+  nur die höchste Stufe; 🍻 Sixpack = +6 Bier, groß auf beiden Handys mit Bierregen:
   Quiz (für beide, egal wer gewinnt, wenn alle 7 Fragen gespielt wurden) 4–6 richtig +1, 7 richtig
   Sixpack · Schiffe versenken: nur 1 eigenes Schiff verloren +1, 🚢 Weiße Weste (keins verloren) +2,
-  dazu Sixpack, wenn die eigenen Schiffe kein einziges Mal getroffen wurden (zusammen +8) ·
-  4 gewinnt: 🔴 Blitzsieg mit 7–8 eigenen Steinen +1, höchstens 6 Steine Sixpack · Hüpf-Rennen:
-  🦘 Ohne Absturz +1, dazu Sixpack, wenn auch keine Truhe benutzt wurde (zusammen +7) ·
-  Nicklas sucht: 🏃 Marathon (nach mehr als 2 Minuten gewonnen) +1, dazu Sixpack, wenn keine Truhe
-  geöffnet wurde (zusammen +7) · 👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1 · Rekord
+  kein einziger Treffer auf die eigenen Schiffe Sixpack · 4 gewinnt: 🔴 Blitzsieg mit 7–8 eigenen
+  Steinen +1, höchstens 6 Steine Sixpack · Hüpf-Rennen: 🦘 Ohne Absturz +1, ohne Absturz und ohne
+  Truhe Sixpack · Nicklas sucht: 🏃 Marathon (nach mehr als 2 Minuten gewonnen) +1, dabei ohne
+  geöffnete Truhe Sixpack · 👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1 · Rekord
   gebrochen +3 (außer Dauerbrenner; der allererste Rekord zählt nicht). Außer beim Quiz gibt es die
   Boni nur bei einem echten Sieg (nicht, wenn der andere aufgibt oder weggeht).
 - Emojis kauft man einmal und hat sie für immer. Season-Emojis gibt es nur in ihrer Season.
