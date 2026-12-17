@@ -3,6 +3,7 @@ import { GAMES } from './config.js';
 import { h, add, modal, nameTag, errorText, ts, segmented, fmtDate, lastDay, leftText, hasCrown, plural, beerIcon, raceSecs } from './ui.js';
 import { S, sb, seasonByNum, focusSeason, isBeta, loadShop, tierOf } from './core.js';
 import { placeOf } from './profile.js';
+import { hiddenTime } from './rules-data.js';
 
 const MEDAL = ['🥇', '🥈', '🥉'];
 let view = 'season';
@@ -205,6 +206,7 @@ export function showRecap(s, onClose) {
     r.emojis ? ['😀', 'Emoji-König', [who(r.emojis), ` – ${plural(r.emojis.n, 'Emoji', 'Emojis')} geschickt`]] : null,
     r.quiz ? ['🧠', 'Quiz-Ass', [who(r.quiz), ` – ${r.quiz.n} von 7 richtig`]] : null,
     r.jump ? ['🦘', 'Schnellstes Hüpf-Rennen', [who(r.jump), ` – ${secs(r.jump.n)}`]] : null,
+    r.hide ? ['🫣', 'Längstes Versteck', [who(r.hide), ` – ${hiddenTime(r.hide.n)}`]] : null,
   ].filter(Boolean);
   const close = modal(h('div', { class: 'recap' },
     h('p', { class: 'ceremony-kicker center', style: { color: s.color || '#fff' } }, s.num === 0 ? 'Season 0 · Beta' : `Season ${s.num} · ${s.name}`),

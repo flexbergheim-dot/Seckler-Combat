@@ -26,12 +26,13 @@ export const EARN_GAME = [
   ['🚢', 'Weiße Weste: Schiffe versenken gewinnen, ohne dass eins deiner Schiffe sinkt', '+2'],
   ['🔴', 'Blitzsieg: 4 gewinnt mit höchstens 6 eigenen Steinen gewinnen', '+1'],
   ['🦘', 'Ohne Absturz: Hüpf-Rennen gewinnen, ohne einmal runterzufallen', '+1'],
+  ['🏃', 'Marathon: bei „Nicklas sucht“ nach mehr als 2 Minuten gewinnen', '+1'],
   ['👑', 'Königsmörder: gegen die aktuelle Nummer 1 der Season-Tabelle gewinnen', '+1'],
 ];
 export const EARN_NOTES = [
   'Bierflaschen und Boni gibt es in Wertungs- und Freundschaftsspielen, beim Üben nicht.',
   'Siege, Serien, Trostpreis und Rekorde zählen nur in Wertungsspielen.',
-  'Weiße Weste, Blitzsieg, Ohne Absturz und Königsmörder gibt es nur, wenn du wirklich gewinnst – nicht, wenn der andere aufgibt oder die App verlässt.',
+  'Weiße Weste, Blitzsieg, Ohne Absturz, Marathon und Königsmörder gibt es nur, wenn du wirklich gewinnst – nicht, wenn der andere aufgibt oder die App verlässt.',
 ];
 
 export const RULES = {
@@ -116,7 +117,37 @@ export const RULES = {
       { art: 'jpGoal', title: 'Ab ins Ziel', text: 'Fällst du runter, geht es an der letzten Fahne weiter. Wer zuerst im Ziel ist, gewinnt.' },
     ],
   },
+  hide: {
+    rules: [
+      'Ihr versteckt euch gleichzeitig auf derselben Karte: ein Strand bei Nacht mit Strandkörben, Bierkisten und Dünengras. Jedes Spiel ist eine neue Zufallskarte.',
+      'Nicklas 👀 läuft mit einer Taschenlampe herum. Der Lichtkegel reicht etwa 5 Kästchen weit und ist 70° breit. Steht deine Figur darin, hat Nicklas dich sofort entdeckt.',
+      'Mit dem Steuerkreuz unter der Karte läufst du Kästchen für Kästchen nach oben, unten, links oder rechts. Gedrückt halten = weiterlaufen.',
+      'Über Hindernisse kommt keiner drüber – weder ihr noch Nicklas. Und der Lichtkegel kommt nicht hindurch: Hinter einem Hindernis bist du sicher.',
+      'Ihr startet beide auf demselben Platz, Nicklas auf der anderen Seite der Karte. Nicklas läuft eine feste Zufallsrunde – bei euch beiden dieselbe – und achtet nicht auf euch: bleibt stehen, schaut sich um und dreht sich manchmal blitzschnell um.',
+      'Ab Minute 2 läuft Nicklas schneller und dreht sich viel öfter um. Der Lichtkegel bleibt gleich groß, und du bist immer noch schneller als Nicklas.',
+      'Alle 10 Sekunden blinken 2–3 Hindernisse 3 Sekunden lang und verschwinden dann – bei euch beiden dieselben. Mindestens 10 bleiben immer stehen.',
+      'Ihr seht euch gegenseitig halb durchsichtig und könnt durcheinander durchlaufen.',
+      'Schatztruhen: Am Anfang liegen 3 auf der Karte, danach kommt alle 20 Sekunden eine dazu (höchstens 5 gleichzeitig). Wer zuerst draufläuft, bekommt sie.',
+      'In den Truhen steckt: 👟 Turbo (3 s schneller), 👻 Tarnkappe (4 s unsichtbar für Nicklas – in der letzten Sekunde flackert deine Figur, und endet die Tarnkappe im Lichtkegel, bist du entdeckt), 🧊 Einfrieren (dein Gegner hängt 2 s fest), 🔀 Pfeile vertauscht (beim Gegner 4 s lang), 🌫️ Nebel (dein Gegner sieht 3 s fast nichts) oder 🔦 Rampenlicht.',
+      '🔦 Rampenlicht: 3 Sekunden lang schützt ein Drittel der Hindernisse keinen – bei euch beiden, auch dich selbst. Diese Hindernisse leuchten und werden durchsichtig, und oben steht, von wem das Rampenlicht kommt.',
+      'Wer zuerst entdeckt wird, verliert. Werdet ihr in derselben Zehntelsekunde entdeckt, ist es unentschieden – genauso, wenn Nicklas nach 3 Minuten keinen entdeckt hat.',
+      'In etwa jedem 2. Spiel taucht nach 20–40 Sekunden eine Bierflasche auf, 2–3 Kästchen hinter Nicklas: Wer sie zuerst erreicht, bekommt +1 Bier – beim anderen ist sie dann weg.',
+      'Marathon: Gewinnst du nach mehr als 2 Minuten, gibt es +1 Bier extra.',
+      'Am Ende kommt die Enthüllung: Die letzten 3 Sekunden laufen in Zeitlupe noch einmal ab, und der Lichtkegel blitzt rot auf, wenn er jemanden erwischt.',
+    ],
+    records: { best: ['🫣', 'Längstes Versteck', (v) => hiddenTime(v)] },
+    practice: true,
+    tutorial: [
+      { art: 'hdMove', title: 'Laufen', text: 'Lauf mit dem Steuerkreuz Kästchen für Kästchen. Gedrückt halten = weiterlaufen. Über Hindernisse kommt keiner drüber.' },
+      { art: 'hdCone', title: 'Raus aus dem Licht', text: 'Nicklas 👀 läuft mit einer Taschenlampe herum. Wer im Lichtkegel steht, ist entdeckt. Hinter Hindernissen bist du sicher – aber alle 10 Sekunden verschwinden ein paar.' },
+      { art: 'hdChest', title: 'Schatztruhen', text: 'Lauf auf eine Truhe: Turbo oder Tarnkappe für dich, Einfrieren, vertauschte Pfeile oder Nebel gegen deinen Gegner – oder Rampenlicht für beide.' },
+      { art: 'hdLast', title: 'Wer zuerst entdeckt wird, verliert', text: 'Ab Minute 2 läuft Nicklas schneller. Hat Nicklas nach 3 Minuten keinen von euch entdeckt, ist es unentschieden.' },
+    ],
+  },
 };
+
+// Nicklas sucht: so lange war man versteckt (Sekunden) als Text, z. B. 161 -> „2:41 min“
+export const hiddenTime = (v) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')} min`;
 
 // records: der Hauptrekord des Spiels – wer ihn hält, ist dort King 👑. [Symbol, Name, Wert als Text (Wert, wie oft)]
 // Rekorde, die es bei jedem Spiel gibt

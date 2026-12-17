@@ -234,4 +234,96 @@ function jpGoal() {
   return svg(s, { paper: true });
 }
 
-export const ART = { c4Drop, c4Turns, c4Four, c4Full, bsPlace, bsShoot, bsHit, bsSunk, qzSame, qzPick, qzScore, qzNext, jpSteer, jpUp, jpChest, jpGoal };
+// ---------- Nicklas sucht (Strand bei Nacht) ----------
+const NIGHT = '#1b2232';
+const BEAM = '#ffe68a';
+const night = () => `<rect width="240" height="150" rx="10" fill="${NIGHT}"/>`;
+// Strandkorb (Haube mit Streifen) und Bierkiste, wie auf der Karte
+function korb(x, y, s = 22) {
+  let st = '';
+  for (let i = 0; i < 5; i++) st += `<rect x="${x + 2 + i * (s - 4) / 5}" y="${y + 1}" width="${(s - 4) / 5 + 0.3}" height="${s * 0.45}" fill="${i % 2 ? '#3a4562' : '#8b95ab'}"/>`;
+  return `<rect x="${x + 3}" y="${y + s * 0.38}" width="${s - 6}" height="${s * 0.56}" rx="2" fill="#4b5368"/>` + st +
+    `<rect x="${x + 5}" y="${y + s * 0.36}" width="${s - 10}" height="${s * 0.22}" rx="2" fill="#151a28"/>`;
+}
+function kiste(x, y, w = 20, hh = 20) {
+  let caps = '';
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) caps += `<circle cx="${x + w * (0.24 + i * 0.26)}" cy="${y + hh * (0.32 + j * 0.36)}" r="${Math.min(w, hh) * 0.08}" fill="#b8923f"/>`;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="2" fill="#5b3a29"/>` +
+    `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${hh - 4}" fill="none" stroke="#2f1d14" stroke-width="1"/>` + caps;
+}
+// Lichtkegel von (x, y) in Richtung a (Grad), 70° breit, r lang
+function cone(x, y, a, r, { fill = BEAM, cls = 'tut-beam' } = {}) {
+  const p = (d) => [x + Math.cos(((a + d) * Math.PI) / 180) * r, y + Math.sin(((a + d) * Math.PI) / 180) * r];
+  const [x1, y1] = p(-35), [x2, y2] = p(35);
+  return `<path class="${cls}" d="M${x} ${y} L${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${fill}" opacity="0.55"/>`;
+}
+const eyes = (x, y, size = 18) => `<circle cx="${x}" cy="${y}" r="${size * 0.62}" fill="#080a12" opacity="0.8"/>` + emoji(x, y, '👀', size);
+// Steuerkreuz: 4 Tasten um (cx, cy)
+function dpad(cx, cy, s = 20, cls = {}) {
+  const key = (dx, dy, arrow, c) => `<g class="${c || ''}"><rect x="${cx + dx - s / 2}" y="${cy + dy - s / 2}" width="${s}" height="${s}" rx="5" fill="${NIGHT}" stroke="#fff" stroke-width="1.8"/>` +
+    text(cx + dx, cy + dy + s * 0.18, arrow, { size: s * 0.45 }) + `</g>`;
+  const g = s + 3;
+  return key(0, -g, '▲', cls.up) + key(-g, 0, '◀', cls.left) + key(g, 0, '▶', cls.right) + key(0, g, '▼', cls.down) +
+    `<circle cx="${cx}" cy="${cy}" r="${s * 0.22}" fill="#2a2a2a"/>`;
+}
+
+function hdMove() {
+  const T = 22, x0 = 14, y0 = 30;
+  let s = night();
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) {
+    if ((r + c) % 2) s += `<rect x="${x0 + c * T}" y="${y0 + r * T}" width="${T}" height="${T}" fill="#1e2537"/>`;
+  }
+  s += `<rect x="${x0}" y="${y0}" width="${6 * T}" height="${4 * T}" fill="none" stroke="#2f3850" stroke-width="1"/>`;
+  s += korb(x0 + 3 * T, y0 + T) + kiste(x0 + T + 1, y0 + 1, T - 2, T - 2) + korb(x0 + 5 * T, y0 + 3 * T);
+  // Figur läuft Kästchen für Kästchen: 2 nach rechts, dann hoch (Animation in style.css: .tut-walk)
+  s += `<g class="tut-walk">${emoji(x0 + T * 0.5, y0 + T * 3.5, '🙂', 16)}</g>`;
+  s += dpad(190, 76, 22, { right: 'tut-key-r', up: 'tut-key-u' });
+  s += text(190, 140, 'Steuerkreuz', { size: 9, fill: '#8a8a8a', weight: 600 });
+  s += text(80, 140, 'Kästchen für Kästchen', { size: 9, fill: '#8a8a8a', weight: 600 });
+  return svg(s);
+}
+
+function hdCone() {
+  const N = [34, 78];
+  let s = night();
+  s += cone(N[0], N[1], 0, 175);
+  // Schatten hinter der Bierkiste: dort kommt das Licht nicht hin
+  s += `<path d="M120 63 L240 45 L240 94 L120 85 Z" fill="${NIGHT}"/>`;
+  s += kiste(118, 63, 22, 22);
+  s += eyes(N[0], N[1], 18);
+  s += emoji(178, 70, '🙂', 17) + text(178, 96, 'sicher ✓', { size: 10, fill: '#69db7c' });
+  s += `<g class="tut-caught"><circle cx="150" cy="116" r="11" fill="none" stroke="#ff4b4b" stroke-width="2.5"/></g>`;
+  s += emoji(150, 116, '😱', 15) + text(150, 140, 'entdeckt!', { size: 10, fill: '#ff6b6b' });
+  s += text(36, 22, 'Nicklas', { size: 10, fill: '#fff' });
+  return svg(s);
+}
+
+function hdChest() {
+  let s = night();
+  s += chestSvg(62, 84, 1.5, { open: true, icon: '👻' });
+  s += text(176, 44, 'Für dich: 👟 👻', { size: 11 });
+  s += text(176, 78, 'Gegen deinen Gegner:', { size: 10, fill: '#cfd3dc', weight: 600 });
+  s += text(176, 94, '🧊 🔀 🌫️', { size: 13 });
+  s += text(176, 126, 'Für beide: 🔦', { size: 11 });
+  return svg(s);
+}
+
+function hdLast() {
+  const N = [200, 52];
+  let s = night();
+  s += cone(N[0], N[1], 180, 120, { fill: '#ff5a50', cls: 'tut-redflash' });
+  s += eyes(N[0], N[1], 18);
+  s += `<g class="tut-caught"><circle cx="112" cy="52" r="12" fill="none" stroke="#ff4b4b" stroke-width="2.5"/></g>`;
+  s += emoji(112, 52, '😎', 16);
+  s += `<g class="tut-pop"><rect x="80" y="20" width="64" height="15" rx="7" fill="#c81414"/>` + text(112, 31, 'ENTDECKT!', { size: 9, weight: 900 }) + `</g>`;
+  s += kiste(34, 30, 24, 24) + emoji(46, 72, '🙂', 16) + text(46, 96, '🏆 Sieg', { size: 10, fill: '#69db7c' });
+  s += `<rect x="24" y="112" width="192" height="6" rx="3" fill="#2a2a2a"/><rect x="24" y="112" width="128" height="6" rx="3" fill="#8a8a8a"/>`;
+  s += `<rect x="152" y="112" width="64" height="6" rx="3" fill="#ffd43b"/>`;
+  s += text(24, 132, '0:00', { size: 8.5, fill: '#8a8a8a', anchor: 'start', weight: 600 });
+  s += text(152, 132, '2:00 ⚡', { size: 8.5, fill: '#ffd43b', weight: 600 });
+  s += text(216, 132, '3:00 🤝', { size: 8.5, fill: '#8a8a8a', anchor: 'end', weight: 600 });
+  return svg(s);
+}
+
+export const ART = { c4Drop, c4Turns, c4Four, c4Full, bsPlace, bsShoot, bsHit, bsSunk, qzSame, qzPick, qzScore, qzNext, jpSteer, jpUp, jpChest, jpGoal,
+  hdMove, hdCone, hdChest, hdLast };

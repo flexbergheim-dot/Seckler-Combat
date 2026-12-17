@@ -10,11 +10,11 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - `js/core.js`: gemeinsamer Zustand und Daten-Laden (Spieler, Seasons, Bier, Shop)
 - `js/app.js`: Start, Anmeldung, Tabs (Lobby · Tabelle · Spielregeln · Shop), Menü, Herausforderungen
 - `js/match.js`: Spielrahmen (Verbindung, Ergebnis, Emojis im Spiel); die Spiele selbst in
-  `connect4.js`, `battleship.js`, `quiz.js`, `jump.js` (+ `jump-engine.js`)
+  `connect4.js`, `battleship.js`, `quiz.js`, `jump.js` (+ `jump-engine.js`), `hide.js` (+ `hide-engine.js`)
 - `js/profile.js`, `js/table.js`, `js/shop.js`, `js/admin.js`: Profil, Tabelle/Seasons, Shop, Admin
 - `js/rules-data.js`: alle Regel-Texte, Tutorial-Schritte und Rekorde (nur Text, leicht zu ändern)
 - `js/rules.js`, `js/tutorial-art.js`: Spielregeln-Tab, Tutorials und ihre Bilder
-- `js/practice.js`: Hüpf-Rennen alleine üben (zählt nicht)
+- `js/practice.js`: Hüpf-Rennen und Nicklas sucht alleine üben (zählt nicht)
 - `js/emojis.js`: großes Emoji in der Mitte, Emoji-Regen, Emoji-Auswahl
 - `js/brand.js`: Sansibar-Grafiken – Säbel, Schriftzug, die eigenen Emojis ⚔️ (Säbel) und 🏴‍☠️ (Flagge),
   das Bierflaschen-Bild und die kleinen Verstecke in den Spielen; `icons/`: App-Symbole
@@ -36,6 +36,9 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - Wie oft eine Bierflasche im Spiel steckt (jetzt etwa jedes 2. Spiel): `v_bottle` in
   `public.respond_challenge`; Bier-Boni: `private.match_bonus`; Texte dazu in `js/rules-data.js` (`EARN_GAME`)
 - Hüpf-Rennen: Eigentor-Chance, Dauer der Störaktionen, Nachwachsen der Fallen: oben in `js/jump-engine.js`
+- Nicklas sucht: Größe des Lichtkegels, Tempo, Truhen, wie oft Hindernisse verschwinden: oben in
+  `js/hide-engine.js` (Truhen-Zeiten und Spieldauer stehen auch in `public.hide_chest` bzw.
+  `private.hide_start` in `supabase/setup.sql`)
 - Admin festlegen: im Supabase SQL Editor bei der eigenen Zeile in `players` `is_admin` auf `true` setzen
 
 ## Regeln
@@ -75,12 +78,26 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   gleicher Zeit auf die Zehntelsekunde (61,3 s und 61,3 s – bei 61,3 s gegen 61,4 s gewinnt der
   Schnellere); nach 3 Minuten ohne Ziel = unentschieden.
   Im Spielregeln-Tab kann man alleine üben (zählt nicht).
+- Nicklas sucht: beide verstecken sich live auf derselben Zufallskarte (Strand bei Nacht, 11 × 15
+  Kästchen, Strandkörbe, Bierkisten, Dünengras) vor Nicklas 👀 mit einem Lichtkegel (etwa 5 Kästchen
+  weit, 70° breit). Gelaufen wird mit dem Steuerkreuz Kästchen für Kästchen (gedrückt halten =
+  weiterlaufen). Hindernisse blockieren alle und halten das Licht auf. Beide starten am selben Platz;
+  Nicklas läuft eine feste Zufallsrunde (bei beiden gleich), bleibt stehen, schaut sich um und dreht
+  sich manchmal blitzschnell um, ab Minute 2 schneller und öfter (der Kegel bleibt gleich, die Figuren
+  sind immer schneller). Alle 10 Sekunden blinken 2–3 Hindernisse 3 Sekunden lang und verschwinden,
+  mindestens 10 bleiben. Die Gegner sehen sich halb durchsichtig. Truhen: 3 am Anfang, dann alle
+  20 Sekunden eine (höchstens 5), wer zuerst da ist: 👟 Turbo 3 s, 👻 Tarnkappe 4 s (endet sie im
+  Kegel = entdeckt), 🧊 Einfrieren 2 s, 🔀 Pfeile vertauscht 4 s, 🌫️ Nebel 3 s (gegen den Gegner)
+  und 🔦 Rampenlicht (3 s lang schützt ein Drittel der Hindernisse keinen – bei beiden). Wer zuerst
+  entdeckt wird, verliert; dieselbe Zehntelsekunde oder 3 Minuten ohne Entdeckung = unentschieden.
+  Am Ende laufen die letzten 3 Sekunden in Zeitlupe noch mal ab. Alleine üben geht auch hier.
 - Statistiken zählen nur Wertungsspiele (Profil, direkter Vergleich, Rekorde, Dauerbrenner,
   Season-Rückblick) – keine Freundschaftsspiele und kein Üben. Unter „Letzte Spiele“ stehen
   Freundschaftsspiele trotzdem, mit dem Hinweis „Freundschaft“.
 - Rekorde (Spielregeln → Spiel): 4 gewinnt = Sieg mit den wenigsten Steinen, Schiffe versenken = Sieg
   mit den wenigsten Schüssen, Quiz = die meisten richtigen Antworten (bei 7 von 7: wer das öfter
-  geschafft hat, z. B. „7 von 7 · 2×“), Hüpf-Rennen = Bestzeit. Wer den Hauptrekord hält, ist King 👑
+  geschafft hat, z. B. „7 von 7 · 2×“), Hüpf-Rennen = Bestzeit, Nicklas sucht = längstes Versteck
+  (bei einem echten Sieg, z. B. „2:41 min“). Wer den Hauptrekord hält, ist King 👑
   des Spiels (auch auf der Übersicht im Spielregeln-Tab). Dazu Längste Siegesserie und Dauerbrenner.
 
 ## Seasons
@@ -103,12 +120,14 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   möglichst nicht neben einem Schiff (wer es zuerst beschießt; findet sie keiner, zeigt das Spielfeld
   am Ende, wo sie lag),
   Quiz eine 🍺-Frage (wer richtig antwortet, bei beiden der Schnellere), Hüpf-Rennen an einer
-  kniffligen Stelle der Strecke. Beide sehen ein Pop-up, wer sie hat.
+  kniffligen Stelle der Strecke, Nicklas sucht nach 20–40 Sekunden 2–3 Kästchen hinter Nicklas.
+  Beide sehen ein Pop-up, wer sie hat.
 - Boni: Quiz 7 von 7 +2 · Rekord gebrochen +3 (nur Wertungsspiele, außer Dauerbrenner; der allererste
   Rekord zählt nicht) · 🚢 Weiße Weste +2 · 🔴 Blitzsieg (höchstens 6 eigene Steine) +1 ·
-  🦘 Ohne Absturz +1 · 👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1. Weiße Weste,
-  Blitzsieg, Ohne Absturz und Königsmörder gibt es nur bei einem echten Sieg (nicht, wenn der andere
-  aufgibt oder weggeht).
+  🦘 Ohne Absturz +1 · 🏃 Marathon (Nicklas sucht nach mehr als 2 Minuten gewonnen) +1 ·
+  👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1. Weiße Weste, Blitzsieg, Ohne Absturz,
+  Marathon und Königsmörder gibt es nur bei einem echten Sieg (nicht, wenn der andere aufgibt oder
+  weggeht).
 - Emojis kauft man einmal und hat sie für immer. Season-Emojis gibt es nur in ihrer Season.
 - Im Spiel: 3 Emojis pro Spiel, 1 mit der Einladung, 1 auf dem Ergebnis-Bildschirm. Je teurer,
   desto größer; ab 5 Bier mit Emoji-Regen.

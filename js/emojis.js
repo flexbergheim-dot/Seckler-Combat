@@ -1,6 +1,6 @@
 // Emojis im Spiel: erscheinen groß in der Mitte – bei beiden Spielern.
 // Je teurer das Emoji, desto größer (Stufe 1–4), ab 5 Bier zusätzlich mit Emoji-Regen.
-// Im Hüpf-Rennen etwas kleiner und kürzer (compact), damit man weiter sieht, wohin man springt.
+// Im Hüpf-Rennen und bei „Nicklas sucht“ etwas kleiner und kürzer (compact), damit man weiter sieht, wohin man läuft.
 import { h, nameTag, beerIcon } from './ui.js';
 import { tierOf } from './core.js';
 import { SABRE, SABRE_MIRROR_X, SABRE_GRIP, SABRES_CROSS, SABRES_BOX } from './brand.js';

@@ -10,7 +10,8 @@ import { earnBox } from './shop.js';
 
 // King = wer den Hauptrekord des Spiels hält (der erste Eintrag in RULES[game].records):
 // Hüpf-Rennen Bestzeit, 4 gewinnt wenigste Steine, Schiffe versenken wenigste Schüsse (bei einem Sieg),
-// Quiz meiste richtige Antworten (bei 7 von 7: wer es öfter hat). Punkte zählen dafür nicht.
+// Quiz meiste richtige Antworten (bei 7 von 7: wer es öfter hat), Nicklas sucht längstes Versteck (bei einem Sieg).
+// Punkte zählen dafür nicht.
 const mainKind = (game) => Object.keys((RULES[game] && RULES[game].records) || {})[0] || null;
 // Rekordwert als Text, z. B. „61,3 s“, „7 Steine“, „7 von 7 · 2×“
 function recordValue(def, r) {
@@ -61,7 +62,7 @@ export async function renderGamePage(el, gameId) {
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn', onclick: () => challengeDialog({ game: gameId }) }, 'Spielen'),
       h('button', { class: 'btn ghost', onclick: () => showTutorial(gameId) }, 'Tutorial')),
-    R.practice ? h('button', { class: 'btn ghost practice-btn', onclick: () => startPractice() }, `${g.icon} Alleine üben – zählt nicht`) : null,
+    R.practice ? h('button', { class: 'btn ghost practice-btn', onclick: () => startPractice(gameId) }, `${g.icon} Alleine üben – zählt nicht`) : null,
     h('h3', {}, 'So geht’s'),
     h('ul', { class: 'rule-list' }, R.rules.map((t) => h('li', {}, t))),
     h('h3', {}, 'King 👑'), kingBox,

@@ -1,6 +1,6 @@
 // Gemeinsamer Rahmen für alle Live-Spiele: Spielerköpfe, Status, Timer,
 // "Gegner ist weg", Ergebnis, Revanche, Emojis, Herzschlag, Live-Updates, Zurück-Taste.
-// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js, jump.js).
+// Das eigentliche Spiel steckt in einer "Ansicht" (z. B. connect4.js, battleship.js, quiz.js, jump.js, hide.js).
 import { S, sb, rpc, loadPlayers, loadShop, loadStatus } from './core.js';
 import { sendChallenge } from './app.js';
 import { h, toast, nameTag, errorText, ts, beerAmount } from './ui.js';
@@ -11,8 +11,9 @@ import * as connect4 from './connect4.js';
 import * as battleship from './battleship.js';
 import * as quiz from './quiz.js';
 import * as jump from './jump.js';
+import * as hide from './hide.js';
 
-const VIEWS = { connect4, battleship, quiz, jump };
+const VIEWS = { connect4, battleship, quiz, jump, hide };
 
 // Öffnet ein Spiel. Gibt { destroy } zurück.
 export function openGame(root, matchId, { onExit, onFinished }) {
@@ -147,7 +148,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
   }
 
   // ---------- Emojis ----------
-  const compact = () => !!(m && m.game === 'jump' && m.status === 'active');
+  const compact = () => !!(m && (m.game === 'jump' || m.game === 'hide') && m.status === 'active');
 
   // ---------- Bierflasche ----------
   // state.bottle.by: 1 oder 2 = Spieler 1 oder 2 hat sie (im Quiz 0 = keiner)
@@ -330,7 +331,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
       if (closed || !data || !data.length) return;
       const label = {
         bottle: 'Bierflasche', quiz7: '🧠 Alle 7 Fragen richtig', clean: '🚢 Weiße Weste', blitz: '🔴 Blitzsieg',
-        nofall: '🦘 Ohne Absturz', king: '👑 Königsmörder',
+        nofall: '🦘 Ohne Absturz', marathon: '🏃 Marathon', king: '👑 Königsmörder',
         wins: 'Siege-Bonus (alle 5 Siege)', streak: 'Serien-Bonus (je 3 Siege am Stück) 🔥', losses: 'Trostpreis (alle 10 Niederlagen)',
       };
       const recordLabel = (ref) => {

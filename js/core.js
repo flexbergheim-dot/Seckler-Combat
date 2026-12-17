@@ -17,7 +17,7 @@ export const S = {
   inMatch: null,      // match id
   matchOver: false,   // Ergebnis wird gerade angezeigt
   game: null,         // laufendes Spiel ({ destroy })
-  practice: false,    // Hüpf-Rennen-Übung läuft
+  practice: false,    // Übungsrunde läuft (Hüpf-Rennen oder Nicklas sucht)
   ignorePop: false,   // nächstes „Zurück“ der Übung nicht als Seite-schließen werten
   incoming: null,     // { id, close, timer }
   outgoing: null,     // { id, close, timer, opponent }

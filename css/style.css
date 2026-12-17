@@ -424,10 +424,10 @@ h3 { font-size: 1.1rem; }
 .jp-canvas { display: block; border-radius: 10px; background: #fbfaf6; touch-action: none; }
 /* Solange ein Hüpf-Rennen offen ist, bleibt die Seite fest: kein Wischen, Mitziehen oder Zoomen
    (Knöpfe gehen weiter). Der Ergebnis-Kasten darf selbst scrollen, falls er höher als der Bildschirm ist. */
-html.jp-lock { overflow: hidden; overscroll-behavior: none; }
-html.jp-lock .match { touch-action: none; }
-html.jp-lock .result-overlay { overflow-y: auto; touch-action: pan-y; }
-html.jp-lock .result-overlay .result-box { margin: auto; }
+html.jp-lock, html.hd-lock { overflow: hidden; overscroll-behavior: none; }
+html.jp-lock .match, html.hd-lock .match { touch-action: none; }
+html.jp-lock .result-overlay, html.hd-lock .result-overlay { overflow-y: auto; touch-action: pan-y; }
+html.jp-lock .result-overlay .result-box, html.hd-lock .result-overlay .result-box { margin: auto; }
 .jp-bar { width: 100%; max-width: 100%; padding: 0 16px 0 10px; }
 .jp-track { position: relative; height: 28px; }
 .jp-track::before {
@@ -439,6 +439,33 @@ html.jp-lock .result-overlay .result-box { margin: auto; }
 .jp-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: 1.25rem; line-height: 1; }
 .jp-mark.op { opacity: 0.5; transition: left 0.3s linear; }
 .jp-mark.me { z-index: 1; }
+
+/* Nicklas sucht: Karte bei Nacht, darunter das Steuerkreuz (die ganze Fläche zählt, die Richtung
+   ergibt sich daraus, wohin der Daumen vom Mittelpunkt aus zeigt) */
+.hd {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.hd-canvas { display: block; border-radius: 10px; background: #1b2232; touch-action: none; }
+.hd-pad {
+  --pad: 140px;
+  width: var(--pad); height: var(--pad); flex: none;
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 5px;
+  touch-action: none; cursor: pointer;
+}
+.hd-key {
+  display: flex; align-items: center; justify-content: center; pointer-events: none;
+  border: 2px solid var(--fg); border-radius: 12px; color: var(--fg);
+  font-size: calc(var(--pad) * 0.13); line-height: 1;
+  transition: transform 0.06s, background 0.06s;
+}
+.hd-key.up { grid-area: 1 / 2; }
+.hd-key.left { grid-area: 2 / 1; }
+.hd-key.right { grid-area: 2 / 3; }
+.hd-key.down { grid-area: 3 / 2; }
+.hd-key.on { background: var(--fg); color: var(--bg); transform: scale(0.93); }
+.hd-mid { grid-area: 2 / 2; margin: 26%; border-radius: 50%; background: var(--line); pointer-events: none; }
+.hd-pad.off { opacity: 0.35; }
 
 /* Kollegen einladen */
 .invite-btn { margin-top: 20px; }
@@ -652,6 +679,7 @@ textarea.input { resize: vertical; font: inherit; }
 }
 .rx-drop { position: absolute; top: -60px; line-height: 1; animation: rx-fall var(--fall, 2s) var(--delay, 0s) ease-in both; }
 .rx-pop.compact, .rx-drop.compact { color: #111; }   /* Hüpf-Rennen: heller Hintergrund → schwarze Säbel */
+html.hd-lock .rx-pop.compact, html.hd-lock .rx-drop.compact { color: #fff; }   /* Nicklas sucht: dunkle Karte → weiße Säbel */
 /* Bierflasche im Spiel geschnappt */
 .rx-pop.rx-bottle { animation-name: rx-pop4; gap: 10px; }
 .rx-beer { height: var(--size, 160px); width: calc(var(--size, 160px) * 0.4286); filter: drop-shadow(0 0 24px rgba(242, 201, 76, 0.6)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5)); }
@@ -854,6 +882,31 @@ textarea.input { resize: vertical; font: inherit; }
 @keyframes tut-climb { 0% { transform: translateY(0); } 85% { transform: translateY(-104px); } 100% { transform: translateY(-104px); opacity: 0; } }
 .tut-boost { animation: tut-boost 4s infinite; }
 @keyframes tut-boost { 0%, 30% { opacity: 0; } 35%, 60% { opacity: 1; } 65%, 100% { opacity: 0; } }
+.tut-walk { animation: tut-walk 4s infinite; }
+@keyframes tut-walk {
+  0%, 14% { transform: translate(0, 0); opacity: 1; }
+  20%, 36% { transform: translate(22px, 0); }
+  42%, 58% { transform: translate(44px, 0); }
+  64%, 90% { transform: translate(44px, -22px); opacity: 1; }
+  96% { transform: translate(44px, -22px); opacity: 0; }
+  97% { transform: translate(0, 0); opacity: 0; }
+  100% { transform: translate(0, 0); opacity: 1; }
+}
+/* gedrückte Taste: weiß gefüllt, Pfeil dunkel (rechts für 2 Schritte, dann hoch) */
+.tut-key-r rect { animation: tut-key-r 4s infinite; }
+.tut-key-r text { animation: tut-ink-r 4s infinite; }
+@keyframes tut-key-r { 0%, 10% { fill: #1b2232; } 12%, 42% { fill: #fff; } 44%, 100% { fill: #1b2232; } }
+@keyframes tut-ink-r { 0%, 10% { fill: #fff; } 12%, 42% { fill: #1b2232; } 44%, 100% { fill: #fff; } }
+.tut-key-u rect { animation: tut-key-u 4s infinite; }
+.tut-key-u text { animation: tut-ink-u 4s infinite; }
+@keyframes tut-key-u { 0%, 54% { fill: #1b2232; } 56%, 64% { fill: #fff; } 66%, 100% { fill: #1b2232; } }
+@keyframes tut-ink-u { 0%, 54% { fill: #fff; } 56%, 64% { fill: #1b2232; } 66%, 100% { fill: #fff; } }
+.tut-beam { animation: tut-beam 1.6s ease-in-out infinite alternate; }
+@keyframes tut-beam { from { opacity: 0.42; } to { opacity: 0.62; } }
+.tut-caught { transform-origin: center; animation: tut-caught 0.7s ease-in-out infinite alternate; }
+@keyframes tut-caught { from { transform: scale(0.9); opacity: 0.6; } to { transform: scale(1.12); opacity: 1; } }
+.tut-redflash { animation: tut-redflash 0.7s ease-in-out infinite alternate; }
+@keyframes tut-redflash { from { opacity: 0.3; } to { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) {
   .tut-svg * { animation: none !important; }
 }

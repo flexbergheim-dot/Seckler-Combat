@@ -22,6 +22,7 @@ export const GAMES = [
   { id: 'battleship', name: 'Schiffe versenken', icon: '🚢', ready: true },
   { id: 'quiz',       name: 'Quiz-Duell',        icon: '❓', ready: true },
   { id: 'jump',       name: 'Hüpf-Rennen',       icon: '🦘', ready: true },
+  { id: 'hide',       name: 'Nicklas sucht',     icon: '👀', ready: true },
 ];
 
 export const TURN_SECONDS = 20;
