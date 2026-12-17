@@ -317,10 +317,15 @@ function hdLast() {
   s += emoji(112, 52, '😎', 16);
   s += `<g class="tut-pop"><rect x="80" y="20" width="64" height="15" rx="7" fill="#c81414"/>` + text(112, 31, 'ENTDECKT!', { size: 9, weight: 900 }) + `</g>`;
   s += kiste(34, 30, 24, 24) + emoji(46, 72, '🙂', 16) + text(46, 96, '🏆 Sieg', { size: 10, fill: '#69db7c' });
-  s += `<rect x="24" y="112" width="192" height="6" rx="3" fill="#2a2a2a"/><rect x="24" y="112" width="128" height="6" rx="3" fill="#8a8a8a"/>`;
-  s += `<rect x="152" y="112" width="64" height="6" rx="3" fill="#ffd43b"/>`;
+  // Zeitleiste: ab 0:20 wird Nicklas immer schneller (die Leiste wird immer gelber), nach 3:00 unentschieden
+  // (eigene id je Bild: das Bild kann mehrmals auf der Seite stehen)
+  const gid = 'tut-hd-ramp' + (++uid);
+  s += `<defs><linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" stop-color="#8a8a8a"/>`
+    + '<stop offset="1" stop-color="#ffd43b"/></linearGradient></defs>';
+  s += `<rect x="24" y="112" width="192" height="6" rx="3" fill="#2a2a2a"/><rect x="24" y="112" width="24" height="6" rx="3" fill="#8a8a8a"/>`;
+  s += `<rect x="45" y="112" width="171" height="6" rx="3" fill="url(#${gid})"/>`;
   s += text(24, 132, '0:00', { size: 8.5, fill: '#8a8a8a', anchor: 'start', weight: 600 });
-  s += text(152, 132, '2:00 ⚡', { size: 8.5, fill: '#ffd43b', weight: 600 });
+  s += text(118, 132, '⚡ ab 0:20 schneller', { size: 8.5, fill: '#ffd43b', weight: 600 });
   s += text(216, 132, '3:00 🤝', { size: 8.5, fill: '#8a8a8a', anchor: 'end', weight: 600 });
   return svg(s);
 }

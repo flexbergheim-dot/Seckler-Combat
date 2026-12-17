@@ -1,9 +1,11 @@
 // Emojis im Spiel: erscheinen groß in der Mitte – bei beiden Spielern.
-// Je teurer das Emoji, desto größer (Stufe 1–4), ab 5 Bier zusätzlich mit Emoji-Regen.
+// Je teurer das Emoji, desto größer (Stufe 1–4), ab 5 Bier zusätzlich mit Emoji-Regen,
+// ab 10 Bier (Stufe 4) steigt es aus einer goldenen Schatztruhe.
+// Außerdem: die Bierflasche im Spiel und das Sixpack am Spielende.
 // Im Hüpf-Rennen und bei „Nicklas sucht“ etwas kleiner und kürzer (compact), damit man weiter sieht, wohin man läuft.
 import { h, nameTag, beerIcon } from './ui.js';
 import { tierOf } from './core.js';
-import { SABRE, SABRE_MIRROR_X, SABRE_GRIP, SABRES_CROSS, SABRES_BOX } from './brand.js';
+import { SABRE, SABRE_MIRROR_X, SABRE_GRIP, SABRES_CROSS, SABRES_BOX, SIXPACK_BOX, sixpack } from './brand.js';
 
 const SIZE = { 1: 84, 2: 116, 3: 150, 4: 188 };   // Größe in Pixeln je Stufe
 const DURATION = 2200;                              // so lange bleibt es stehen (ms)
@@ -23,6 +25,7 @@ export function showReaction({ emoji, tier = 1, from = null, compact = false }) 
   if (!emoji) return;
   const L = getLayer();
   const t = Math.max(1, Math.min(4, Number(tier) || 1));
+  if (t === 4) { treasure(L, emoji, from, compact); return; }
   const dur = compact ? COMPACT.duration : DURATION;
   const size = Math.round(SIZE[t] * (compact ? COMPACT.size : 1));
   // ein neues Emoji ersetzt ein noch stehendes
@@ -36,6 +39,67 @@ export function showReaction({ emoji, tier = 1, from = null, compact = false }) 
   setTimeout(() => pop.remove(), dur + 80);
   if (t >= 3) rain(L, emoji, t, compact);
   if (navigator.vibrate && t >= 3 && !compact) navigator.vibrate(60);
+}
+
+// Schatz-Emojis (ab 10 Bier und die Sieger-Emojis der Seasons): eine goldene Truhe springt auf,
+// das Emoji steigt mit Lichtstrahlen und Glitzer heraus, dann kommt der Emoji-Regen.
+const TREASURE = { dur: 3200, compact: 1800 };   // so lange dauert alles (ms)
+const SPARKLES = 12;
+let chestUid = 0;
+function treasure(L, emoji, from, compact) {
+  const dur = compact ? TREASURE.compact : TREASURE.dur;
+  const size = Math.round(SIZE[4] * (compact ? COMPACT.size : 1));
+  L.querySelectorAll('.rx-pop').forEach((el) => el.remove());
+  const id = 'sc-tr' + (++chestUid);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = (cls, box, inner) => {
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', cls);
+    s.setAttribute('viewBox', box);
+    s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = inner;
+    return s;
+  };
+  // Gold und dunkles Holz (p: Vorsilbe der Namen, je Bild eindeutig)
+  const defs = (p) => `<defs><linearGradient id="${p}g" x1="0" x2="1"><stop offset="0" stop-color="#a87400"/>`
+    + '<stop offset=".42" stop-color="#ffe9a3"/><stop offset=".58" stop-color="#f2c94c"/><stop offset="1" stop-color="#9a6a00"/></linearGradient>'
+    + `<linearGradient id="${p}w" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#3a2a19"/><stop offset="1" stop-color="#140d07"/></linearGradient>`
+    + '</defs>';
+  const b = id + 'b', l = id + 'l';
+  const body = svg('tr-chest', '0 0 120 64', defs(b)
+    + `<rect x="9" y="7" width="102" height="54" rx="6" fill="url(#${b}w)" stroke="#000" stroke-width="1.6"/>`
+    + '<path d="M11 25H109M11 43H109" stroke="#4a3622" stroke-width="1.3"/>'
+    + `<rect x="21" y="7" width="9" height="54" fill="url(#${b}g)"/><rect x="90" y="7" width="9" height="54" fill="url(#${b}g)"/>`
+    + `<rect x="9" y="7" width="102" height="6" fill="url(#${b}g)"/><rect x="9" y="55" width="102" height="6" rx="2" fill="url(#${b}g)"/>`
+    + `<rect x="49" y="14" width="22" height="24" rx="5" fill="url(#${b}g)" stroke="#7a5600" stroke-width="1.2"/>`
+    + '<circle cx="60" cy="23" r="3.4" fill="#3a2700"/><rect x="58.6" y="24" width="2.8" height="8" rx="1.2" fill="#3a2700"/>'
+    + [25.5, 94.5].map((x) => [20, 34, 48].map((y) => `<circle cx="${x}" cy="${y}" r="1.4" fill="#7a5600"/>`).join('')).join(''));
+  const lid = svg('tr-lid', '0 0 120 44', defs(l)
+    + `<path d="M9 43V24Q9 2 60 2Q111 2 111 24V43Z" fill="url(#${l}w)" stroke="#000" stroke-width="1.6"/>`
+    + `<path d="M21 43V9.5Q25.5 6.6 30 6V43Z" fill="url(#${l}g)"/><path d="M99 43V9.5Q94.5 6.6 90 6V43Z" fill="url(#${l}g)"/>`
+    + `<rect x="9" y="36" width="102" height="7" fill="url(#${l}g)"/>`
+    + `<path d="M50 43V33Q50 29 54 29H66Q70 29 70 33V43Z" fill="url(#${l}g)" stroke="#7a5600" stroke-width="1.2"/>`);
+  const sparks = Array.from({ length: SPARKLES }, (_, i) => {
+    const a = -Math.PI / 2 + ((i / (SPARKLES - 1)) - 0.5) * 2.6 + (Math.random() - 0.5) * 0.25;
+    const r = 0.45 + Math.random() * 0.4;   // wie weit (× Größe)
+    const s = h('span', { class: 'tr-spark' }, '✦');
+    s.style.setProperty('--dx', (Math.cos(a) * r).toFixed(2));
+    s.style.setProperty('--dy', (Math.sin(a) * r).toFixed(2));
+    s.style.setProperty('--ss', (0.6 + Math.random() * 0.8).toFixed(2));
+    return s;
+  });
+  const pop = h('div', { class: 'rx-pop rx-treasure' + (compact ? ' compact' : '') },
+    // Reihenfolge = was vorne liegt: der offene Deckel hinter dem Emoji, die Truhe davor
+    h('div', { class: 'tr-stage' },
+      h('div', { class: 'tr-rays' }), h('div', { class: 'tr-glow' }), h('div', { class: 'tr-inner' }),
+      lid, h('div', { class: 'tr-emoji' }, emoji), body, ...sparks),
+    from && !compact ? h('div', { class: 'rx-from' }, nameTag(from)) : null);
+  pop.style.setProperty('--size', size + 'px');
+  pop.style.setProperty('--dur', dur + 'ms');
+  L.append(pop);
+  setTimeout(() => pop.remove(), dur + 80);
+  setTimeout(() => { if (pop.isConnected) rain(L, emoji, 4, compact); }, dur * 0.24);   // Regen, sobald das Emoji draußen ist
+  if (navigator.vibrate && !compact) setTimeout(() => navigator.vibrate([40, 50, 90]), dur * 0.2);
 }
 
 // Bierflasche im Spiel geschnappt: groß in der Mitte, bei beiden Spielern.
@@ -53,6 +117,44 @@ export function showBottle({ who = null, mine = false, verb = 'eingesammelt', co
   L.append(pop);
   setTimeout(() => pop.remove(), dur + 80);
   if (mine && navigator.vibrate) navigator.vibrate([70, 60, 110]);
+}
+
+// Sixpack (+6 Bier für überkrasse Leistungen) am Spielende: groß auf beiden Handys, mit Bierregen.
+// mine: ich habe es geholt, who: der andere Spieler (hat es geholt), both: beide haben eins (Quiz), why: wofür.
+// Verschwindet nach SIXPACK_MS von selbst, Antippen schließt es sofort.
+export const SIXPACK_MS = 5600;
+let sixUid = 0;
+export function showSixpack({ mine = false, who = null, both = false, why = '' } = {}) {
+  const L = getLayer();
+  L.querySelectorAll('.six-pop').forEach((el) => el.remove());
+  const art = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  art.setAttribute('class', 'six-pack');
+  art.setAttribute('viewBox', SIXPACK_BOX.join(' '));
+  art.setAttribute('aria-hidden', 'true');
+  art.innerHTML = sixpack(`sc-six${++sixUid}-`);
+  const plus = h('b', {}, both ? '+6 Bier für jeden' : '+6 Bier');
+  const text = both ? h('div', { class: 'six-text' }, 'Ihr holt beide ein Sixpack! ', plus)
+    : mine ? h('div', { class: 'six-text' }, 'Du holst ein Sixpack! ', plus)
+      : h('div', { class: 'six-text' }, who ? nameTag(who) : 'Dein Gegner', ' holt ein Sixpack! ', plus);
+  const pop = h('div', { class: 'six-pop' },
+    h('div', { class: 'six-title' }, 'SIXPACK!'),
+    h('div', { class: 'six-stage' }, h('div', { class: 'six-rays' }), art),
+    text,
+    why ? h('div', { class: 'six-why' }, why) : null,
+    h('div', { class: 'six-hint' }, 'Tippen zum Schließen'));
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    pop.classList.add('out');
+    setTimeout(() => pop.remove(), 300);
+  };
+  pop.addEventListener('click', close);
+  L.append(pop);
+  setTimeout(close, SIXPACK_MS);
+  // sobald das Sixpack gelandet ist: Bierregen und (wenn es meins ist) Vibration
+  setTimeout(() => { if (!gone) rain(L, () => beerIcon('beer', ''), 4, false); }, 640);
+  if (navigator.vibrate && (mine || both)) setTimeout(() => { if (!gone) navigator.vibrate([60, 50, 60, 50, 160]); }, 640);
 }
 
 // Nur der Regen, ohne großes Emoji (nur auf dem eigenen Handy)

@@ -15,25 +15,44 @@ export const GENERAL = [
 export const EARN = [
   ['🎁', 'Startgeschenk', '3'],
   ['🏆', 'Alle 5 Siege in Wertungsspielen', '+1'],
-  ['🔥', '3 Siege am Stück (6 am Stück noch mal usw.)', '+1'],
+  ['🔥', 'Siegesserie: 3 Siege am Stück', '+2'],
+  ['🔥', '6 Siege am Stück', '+4'],
+  ['🔥', '9 Siege am Stück', '+8'],
+  ['🔥', '12 Siege am Stück – und danach alle 3 weiteren Siege', '+16'],
   ['🫂', 'Trostpreis: alle 10 Niederlagen', '+1'],
   ['🥇', 'Season-Ende: Platz 1 · 2 · 3', '+5 · +3 · +1'],
 ];
 export const EARN_GAME = [
   ['beer', 'Bierflasche im Spiel: in etwa jedem 2. Spiel ist eine versteckt – wer sie zuerst erwischt', '+1'],
-  ['🧠', 'Quiz: alle 7 Fragen richtig', '+2'],
   ['🏅', 'Rekord gebrochen: du verbesserst den King-Rekord eines Spiels oder die längste Siegesserie', '+3'],
-  ['🚢', 'Weiße Weste: Schiffe versenken gewinnen, ohne dass eins deiner Schiffe sinkt', '+2'],
-  ['🔴', 'Blitzsieg: 4 gewinnt mit höchstens 6 eigenen Steinen gewinnen', '+1'],
-  ['🦘', 'Ohne Absturz: Hüpf-Rennen gewinnen, ohne einmal runterzufallen', '+1'],
-  ['🏃', 'Marathon: bei „Nicklas sucht“ nach mehr als 2 Minuten gewinnen', '+1'],
   ['👑', 'Königsmörder: gegen die aktuelle Nummer 1 der Season-Tabelle gewinnen', '+1'],
+  ['🧠', 'Quiz: 4 bis 6 Fragen richtig', '+1'],
+  ['🍻', 'Sixpack im Quiz: alle 7 Fragen richtig', '+6'],
+  ['🚢', 'Schiffe versenken gewinnen und dabei nur 1 eigenes Schiff verlieren', '+1'],
+  ['🚢', 'Weiße Weste: Schiffe versenken gewinnen, ohne dass eins deiner Schiffe sinkt', '+2'],
+  ['🍻', 'Sixpack bei Schiffe versenken: gewinnen, ohne dass deine Schiffe auch nur einmal getroffen werden', '+6'],
+  ['🔴', 'Blitzsieg: 4 gewinnt mit 7 oder 8 eigenen Steinen gewinnen', '+1'],
+  ['🍻', 'Sixpack bei 4 gewinnt: mit höchstens 6 eigenen Steinen gewinnen', '+6'],
+  ['🦘', 'Ohne Absturz: Hüpf-Rennen gewinnen, ohne einmal runterzufallen', '+1'],
+  ['🍻', 'Sixpack beim Hüpf-Rennen: gewinnen, ohne runterzufallen und ohne eine einzige Truhe', '+6'],
+  ['🏃', 'Marathon: bei „Nicklas sucht“ nach mehr als 2 Minuten gewinnen', '+1'],
+  ['🍻', 'Sixpack bei „Nicklas sucht“: nach mehr als 2 Minuten gewinnen, ohne eine Truhe geöffnet zu haben', '+6'],
 ];
 export const EARN_NOTES = [
-  'Bierflaschen und Boni gibt es in Wertungs- und Freundschaftsspielen, beim Üben nicht.',
-  'Siege, Serien, Trostpreis und Rekorde zählen nur in Wertungsspielen.',
-  'Weiße Weste, Blitzsieg, Ohne Absturz, Marathon und Königsmörder gibt es nur, wenn du wirklich gewinnst – nicht, wenn der andere aufgibt oder die App verlässt.',
+  'Bierflaschen gibt es in Wertungs- und Freundschaftsspielen, beim Üben nicht.',
+  'Alles andere – Boni, Sixpacks, Siege, Serien, Trostpreis und Rekorde – gibt es nur in Wertungsspielen.',
+  'Von den Stufen eines Spiels gibt es nur die höchste: Wer ein Sixpack holt, bekommt nicht noch die +1 oder +2 dazu. Königsmörder und Rekorde gibt es trotzdem.',
+  'Die Boni fürs Gewinnen gibt es nur, wenn du wirklich gewinnst – nicht, wenn der andere aufgibt oder die App verlässt. Die Quiz-Boni bekommt ihr beide, egal wer gewinnt – wenn alle 7 Fragen gespielt wurden.',
 ];
+
+// Wofür es das Sixpack gab – steht am Spielende unter dem großen Sixpack
+export const SIXPACK_WHY = {
+  quiz: 'Alle 7 Fragen richtig',
+  battleship: 'Gewonnen ohne einen einzigen Treffer auf die eigenen Schiffe',
+  connect4: 'Gewonnen mit höchstens 6 eigenen Steinen',
+  jump: 'Gewonnen ohne Absturz und ohne eine Truhe',
+  hide: 'Über 2 Minuten versteckt – ohne eine Truhe',
+};
 
 export const RULES = {
   connect4: {
@@ -45,7 +64,7 @@ export const RULES = {
       'Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg –, gewinnt.',
       'Ist das Feld voll und keiner hat 4 in einer Reihe, ist es unentschieden.',
       'In etwa jedem 2. Spiel steht in der oberen Hälfte eine Bierflasche: Wessen Stein dort landet, bekommt +1 Bier.',
-      'Blitzsieg: Gewinnst du mit höchstens 6 eigenen Steinen, gibt es +1 Bier extra.',
+      'Nur in Wertungsspielen: Gewinnst du mit 7 oder 8 eigenen Steinen, gibt es +1 Bier (Blitzsieg) – mit höchstens 6 Steinen sogar ein Sixpack (+6 Bier).',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Steine`] },
     tutorial: [
@@ -64,7 +83,7 @@ export const RULES = {
       'Für jeden Schuss hast du 20 Sekunden – sonst schießt die App zufällig für dich.',
       'Wer zuerst alle Schiffe des Gegners versenkt, gewinnt.',
       'In etwa jedem 2. Spiel ist eine Bierflasche versteckt – auf beiden Meeren im selben Feld und immer auf Wasser: nie auf einem Schiff und fast immer auch nicht direkt daneben, damit ihr beide sie erreichen könnt. Wer dieses Feld zuerst beschießt, bekommt +1 Bier. Es ist ein ganz normaler Schuss. Findet sie keiner, wird sie am Ende gezeigt.',
-      'Weiße Weste: Gewinnst du, ohne dass eins deiner Schiffe versenkt wurde, gibt es +2 Bier extra.',
+      'Nur in Wertungsspielen: Gewinnst du und hast nur 1 Schiff verloren, gibt es +1 Bier. Ohne ein einziges versenktes Schiff (Weiße Weste) gibt es +2 Bier – und wurde keins deiner Schiffe auch nur getroffen, sogar ein Sixpack (+6 Bier).',
     ],
     records: { fast: ['⚡', 'Schnellster Sieg', (v) => `${v} Schüsse`] },
     tutorial: [
@@ -83,7 +102,7 @@ export const RULES = {
       'Jede richtige Antwort gibt einen Punkt. Wer mehr richtig hat, gewinnt – Gleichstand ist unentschieden.',
       'Themen pro Spiel: 2 × Liebe & Sex, 2 × Körper & Klo und 3 Fragen aus den anderen Themen.',
       'In etwa jedem 2. Spiel ist eine der Fragen eine Bierflaschen-Frage: Wer sie richtig beantwortet, bekommt +1 Bier – habt ihr beide recht, der Schnellere.',
-      'Alle 7 Fragen richtig: +2 Bier extra.',
+      'Nur in Wertungsspielen, für euch beide, egal wer gewinnt: 4 bis 6 richtige Antworten +1 Bier, alle 7 richtig ein Sixpack (+6 Bier).',
     ],
     records: { best: ['🧠', 'Meiste richtige Antworten', (v, times) => `${v} von 7${v >= 7 && times > 1 ? ` · ${times}×` : ''}`] },
     tutorial: [
@@ -106,7 +125,7 @@ export const RULES = {
       'Wer weit hinten liegt, bekommt alle 10 Sekunden einen ⚡ Booster: 3 höhere, schnellere Sprünge.',
       'In etwa jedem 2. Rennen schwebt irgendwo an einer schwer erreichbaren Stelle eine Bierflasche: Wer sie zuerst berührt, bekommt +1 Bier – beim anderen ist sie dann weg.',
       'Wer zuerst im Ziel ist, gewinnt. Unentschieden ist es nur bei exakt gleicher Zeit auf die Zehntelsekunde (z. B. 61,3 s und 61,3 s – bei 61,3 s gegen 61,4 s gewinnt der Schnellere) oder wenn nach 3 Minuten keiner im Ziel ist.',
-      'Ohne Absturz: Gewinnst du, ohne einmal runterzufallen, gibt es +1 Bier extra.',
+      'Nur in Wertungsspielen: Gewinnst du, ohne einmal runterzufallen, gibt es +1 Bier (Ohne Absturz) – hast du dabei auch keine einzige Truhe benutzt, sogar ein Sixpack (+6 Bier).',
     ],
     records: { fast: ['⚡', 'Bestzeit', (v) => `${(Math.round(v / 100) / 10).toFixed(1).replace('.', ',')} s`] },
     practice: true,
@@ -124,15 +143,15 @@ export const RULES = {
       'Mit dem Steuerkreuz unter der Karte läufst du Kästchen für Kästchen nach oben, unten, links oder rechts. Gedrückt halten = weiterlaufen.',
       'Über Hindernisse kommt keiner drüber – weder ihr noch Nicklas. Und der Lichtkegel kommt nicht hindurch: Hinter einem Hindernis bist du sicher.',
       'Ihr startet beide auf demselben Platz, Nicklas auf der anderen Seite der Karte. Nicklas läuft eine feste Zufallsrunde – bei euch beiden dieselbe – und achtet nicht auf euch: bleibt stehen, schaut sich um und dreht sich manchmal blitzschnell um.',
-      'Ab Minute 2 läuft Nicklas schneller und dreht sich viel öfter um. Der Lichtkegel bleibt gleich groß, und du bist immer noch schneller als Nicklas.',
+      'Ab 0:20 wird Nicklas alle 10 Sekunden ein bisschen schneller und dreht sich immer öfter um – am Ende ist Nicklas doppelt so schnell. Oben neben der Uhr steht, wie schnell gerade (z. B. ⚡ 1,5×). Der Lichtkegel bleibt gleich groß, und du bist immer noch schneller als Nicklas.',
       'Alle 10 Sekunden blinken 2–3 Hindernisse 3 Sekunden lang und verschwinden dann – bei euch beiden dieselben. Mindestens 10 bleiben immer stehen.',
       'Ihr seht euch gegenseitig halb durchsichtig und könnt durcheinander durchlaufen.',
-      'Schatztruhen: Am Anfang liegen 3 auf der Karte, danach kommt alle 20 Sekunden eine dazu (höchstens 5 gleichzeitig). Wer zuerst draufläuft, bekommt sie.',
+      'Schatztruhen: Am Anfang liegen 4 auf der Karte, danach kommt alle 15 Sekunden eine dazu (höchstens 6 gleichzeitig). Wer zuerst draufläuft, bekommt sie.',
       'In den Truhen steckt: 👟 Turbo (3 s schneller), 👻 Tarnkappe (4 s unsichtbar für Nicklas – in der letzten Sekunde flackert deine Figur, und endet die Tarnkappe im Lichtkegel, bist du entdeckt), 🧊 Einfrieren (dein Gegner hängt 2 s fest), 🔀 Pfeile vertauscht (beim Gegner 4 s lang), 🌫️ Nebel (dein Gegner sieht 3 s fast nichts) oder 🔦 Rampenlicht.',
       '🔦 Rampenlicht: 3 Sekunden lang schützt ein Drittel der Hindernisse keinen – bei euch beiden, auch dich selbst. Diese Hindernisse leuchten und werden durchsichtig, und oben steht, von wem das Rampenlicht kommt.',
       'Wer zuerst entdeckt wird, verliert. Werdet ihr in derselben Zehntelsekunde entdeckt, ist es unentschieden – genauso, wenn Nicklas nach 3 Minuten keinen entdeckt hat.',
       'In etwa jedem 2. Spiel taucht nach 20–40 Sekunden eine Bierflasche auf, 2–3 Kästchen hinter Nicklas: Wer sie zuerst erreicht, bekommt +1 Bier – beim anderen ist sie dann weg.',
-      'Marathon: Gewinnst du nach mehr als 2 Minuten, gibt es +1 Bier extra.',
+      'Nur in Wertungsspielen: Gewinnst du nach mehr als 2 Minuten, gibt es +1 Bier (Marathon) – hast du dabei keine einzige Truhe geöffnet, sogar ein Sixpack (+6 Bier).',
       'Am Ende kommt die Enthüllung: Die letzten 3 Sekunden laufen in Zeitlupe noch einmal ab, und der Lichtkegel blitzt rot auf, wenn er jemanden erwischt.',
     ],
     records: { best: ['🫣', 'Längstes Versteck', (v) => hiddenTime(v)] },
@@ -141,7 +160,7 @@ export const RULES = {
       { art: 'hdMove', title: 'Laufen', text: 'Lauf mit dem Steuerkreuz Kästchen für Kästchen. Gedrückt halten = weiterlaufen. Über Hindernisse kommt keiner drüber.' },
       { art: 'hdCone', title: 'Raus aus dem Licht', text: 'Nicklas 👀 läuft mit einer Taschenlampe herum. Wer im Lichtkegel steht, ist entdeckt. Hinter Hindernissen bist du sicher – aber alle 10 Sekunden verschwinden ein paar.' },
       { art: 'hdChest', title: 'Schatztruhen', text: 'Lauf auf eine Truhe: Turbo oder Tarnkappe für dich, Einfrieren, vertauschte Pfeile oder Nebel gegen deinen Gegner – oder Rampenlicht für beide.' },
-      { art: 'hdLast', title: 'Wer zuerst entdeckt wird, verliert', text: 'Ab Minute 2 läuft Nicklas schneller. Hat Nicklas nach 3 Minuten keinen von euch entdeckt, ist es unentschieden.' },
+      { art: 'hdLast', title: 'Wer zuerst entdeckt wird, verliert', text: 'Ab 0:20 wird Nicklas alle 10 Sekunden ein bisschen schneller – am Ende doppelt so schnell. Hat Nicklas nach 3 Minuten keinen von euch entdeckt, ist es unentschieden.' },
     ],
   },
 };

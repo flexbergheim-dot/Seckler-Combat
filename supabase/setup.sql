@@ -487,41 +487,61 @@ returns jsonb language sql stable security definer set search_path = public, pri
    where r.game = p_game and r.kind in ('fast', 'best', 'streak');
 $$;
 
--- Bier-Boni am Ende eines Spiels (Wertungs- und Freundschaftsspiele; zählen nur bei einem echten Sieg,
--- nicht wenn der andere aufgibt oder weggeht):
---   Quiz 7 von 7 +2 · Weiße Weste (Schiffe versenken ohne eigenes versenktes Schiff) +2
---   Blitzsieg (4 gewinnt mit höchstens 6 eigenen Steinen) +1 · Ohne Absturz (Hüpf-Rennen) +1
---   Marathon (Nicklas sucht nach mehr als 2 Minuten gewonnen) +1
---   Königsmörder (Sieg gegen den Season-Ersten) +1 · neuer Rekord (nur Wertungsspiele) +3
+-- Bier-Boni am Ende eines Wertungsspiels (in Freundschaftsspielen gibt es nur die versteckte Bierflasche).
+-- Je Spiel bekommt man von den Stufen eines Spiels nur die höchste (Sixpack statt +1 / +2):
+--   Quiz (für beide, wenn alle 7 Fragen gespielt wurden): 7 richtig Sixpack +6 · 4–6 richtig +1
+--   nur bei einem echten Sieg (nicht wenn der andere aufgibt oder weggeht):
+--   Schiffe versenken: kein einziger Treffer auf die eigenen Schiffe Sixpack +6
+--     · kein eigenes Schiff versenkt (Weiße Weste) +2 · genau 1 eigenes Schiff versenkt +1
+--   4 gewinnt: höchstens 6 eigene Steine Sixpack +6 · 7 oder 8 Steine (Blitzsieg) +1
+--   Hüpf-Rennen: ohne Absturz und ohne eine Truhe Sixpack +6 · ohne Absturz +1
+--   Nicklas sucht: nach mehr als 2 Minuten, ohne eine Truhe geöffnet zu haben, Sixpack +6
+--     · nach mehr als 2 Minuten (Marathon) +1
+--   Königsmörder (Sieg gegen den Season-Ersten) +1 · neuer Rekord +3
 -- p_kings: wer vor diesem Spiel die laufende Season anführte; p_rec: Rekorde vor diesem Spiel
 create or replace function private.match_bonus(p_match uuid, p_kings uuid[], p_rec jsonb)
 returns void language plpgsql security definer set search_path = public, private as $$
 declare m matches; s jsonb; n int; o int; pid uuid; opp uuid; won boolean; ref text := 'match:' || p_match;
-        v_new jsonb; k text; v_since timestamptz;
+        v_new jsonb; k text; v_since timestamptz; v int; v_done boolean;
 begin
   select * into m from matches where id = p_match;
-  if m.id is null or m.status <> 'finished' then return; end if;
+  if m.id is null or m.status <> 'finished' or not m.ranked then return; end if;
   s := m.state;
+  -- Quiz durchgespielt: alle Fragen aufgelöst (auch wenn danach noch jemand aufgibt)
+  v_done := m.game = 'quiz' and (select count(*) from jsonb_array_elements(coalesce(s->'hist', '[]'::jsonb)) e
+                                  where not coalesce((e->>'cut')::boolean, false)) >= coalesce((s->>'total')::int, 7);
   for n in 1..2 loop
     o := 3 - n;
     pid := case n when 1 then m.p1 else m.p2 end;
     opp := case n when 1 then m.p2 else m.p1 end;
     won := m.winner = pid and m.end_reason = 'win';
-    if m.game = 'quiz' and coalesce((s->>('score' || n))::int, 0) >= 7 then
-      perform private.award(pid, 2, 'quiz7', ref);
+    if v_done then
+      v := coalesce((s->>('score' || n))::int, 0);
+      if v >= 7 then perform private.award(pid, 6, 'six', ref);
+      elsif v >= 4 then perform private.award(pid, 1, 'quiz4', ref);
+      end if;
     end if;
     if won then
-      if m.game = 'battleship' and jsonb_array_length(coalesce(s->('sunk' || o), '[]'::jsonb)) = 0 then
-        perform private.award(pid, 2, 'clean', ref);
-      end if;
-      if m.game = 'connect4' and coalesce((m.stats->>('moves' || n))::int, 99) <= 6 then
-        perform private.award(pid, 1, 'blitz', ref);
-      end if;
-      if m.game = 'jump' and s->>('falls' || n) is not null and (s->>('falls' || n))::int = 0 then
-        perform private.award(pid, 1, 'nofall', ref);
-      end if;
-      if m.game = 'hide' and coalesce((s->>('f' || o))::int, 0) > 120000 then
-        perform private.award(pid, 1, 'marathon', ref);
+      if m.game = 'battleship' then
+        v := jsonb_array_length(coalesce(s->('sunk' || o), '[]'::jsonb));   -- eigene Schiffe, die versenkt wurden
+        if jsonb_array_length(coalesce(s->('hits' || o), '[]'::jsonb)) = 0 then perform private.award(pid, 6, 'six', ref);
+        elsif v = 0 then perform private.award(pid, 2, 'clean', ref);
+        elsif v = 1 then perform private.award(pid, 1, 'onesunk', ref);
+        end if;
+      elsif m.game = 'connect4' then
+        v := coalesce((m.stats->>('moves' || n))::int, 99);
+        if v <= 6 then perform private.award(pid, 6, 'six', ref);
+        elsif v <= 8 then perform private.award(pid, 1, 'blitz', ref);
+        end if;
+      elsif m.game = 'jump' and s->>('falls' || n) is not null and (s->>('falls' || n))::int = 0 then
+        if jsonb_array_length(coalesce(s->('items' || n), '[]'::jsonb)) = 0 then perform private.award(pid, 6, 'six', ref);
+        else perform private.award(pid, 1, 'nofall', ref);
+        end if;
+      elsif m.game = 'hide' and coalesce((s->>('f' || o))::int, 0) > 120000 then
+        if not exists (select 1 from jsonb_array_elements(coalesce(s->'chests', '[]'::jsonb)) e where (e->>'by')::int = n)
+          then perform private.award(pid, 6, 'six', ref);
+          else perform private.award(pid, 1, 'marathon', ref);
+        end if;
       end if;
       if opp = any(coalesce(p_kings, '{}'::uuid[])) then
         perform private.award(pid, 1, 'king', ref);
@@ -531,7 +551,7 @@ begin
 
   -- Neuer Rekord: nur wenn es schon einen gab und er echt verbessert wurde (Gleichstand zählt nicht).
   -- Quiz bei 7 von 7: verbessert, wer es jetzt öfter geschafft hat als der bisherige Rekord.
-  if m.ranked and p_rec is not null then
+  if p_rec is not null then
     v_new := private.records_of(m.game);
     foreach k in array array['fast', 'best', 'streak'] loop
       continue when not (p_rec ? k and v_new ? k);
@@ -604,12 +624,12 @@ begin
          finished_at = now(), turn = null, turn_deadline = null, state = m.state,
          season = private.current_season(), stats = private.match_stats(m.game, m.state)
    where id = p_match;
-  -- Bier für Meilensteine (5 Siege, 3 Siege am Stück, 10 Niederlagen)
+  -- Bier für Meilensteine (5 Siege, Siegesserien, 10 Niederlagen)
   if m.ranked then
     perform private.sync_tokens(m.p1);
     perform private.sync_tokens(m.p2);
   end if;
-  -- Bier-Boni (auch in Freundschaftsspielen)
+  -- Bier-Boni (nur in Wertungsspielen)
   perform private.match_bonus(p_match, v_kings, v_rec);
 end $$;
 
@@ -657,8 +677,9 @@ returns int language sql stable security definer set search_path = public, priva
    order by num desc limit 1;
 $$;
 
--- Tokens für Meilensteine, berechnet aus allen Wertungsspielen seit dem Start der Zählung:
--- jeder 5. Sieg, jede 3er-Siegesserie (3, 6, 9 … am Stück), jede 10. Niederlage = 1 Token.
+-- Bier für Meilensteine, berechnet aus allen Wertungsspielen seit dem Start der Zählung:
+-- jeder 5. Sieg +1, jede 10. Niederlage +1, Siegesserie: 3 am Stück +2, 6 +4, 9 +8, 12 +16, danach alle 3 Siege +16
+-- (Serien-Gutschriften von vor dieser Regel bleiben, wie sie waren).
 -- Fehlt eine Gutschrift, wird sie nachgetragen; doppelt gibt es nichts (eindeutig je Spiel).
 create or replace function private.sync_tokens(p uuid)
 returns void language plpgsql security definer set search_path = public, private as $$
@@ -666,7 +687,7 @@ declare v_epoch timestamptz := private.epoch();
 begin
   if not exists (select 1 from players where id = p and deleted_at is null) then return; end if;
   insert into token_ledger (player_id, amount, kind, ref)
-  select p, 1, x.kind, 'match:' || x.id
+  select p, x.amount, x.kind, 'match:' || x.id
     from (
       with pm as (
         select m.id, m.finished_at,
@@ -685,11 +706,12 @@ begin
                row_number() over (partition by res, grp order by finished_at, id) as run
           from num
       )
-      select id, 'wins' as kind from runs where res = 'w' and wins_so_far % 5 = 0
+      select id, 'wins' as kind, 1 as amount from runs where res = 'w' and wins_so_far % 5 = 0
       union all
-      select id, 'streak' from runs where res = 'w' and run % 3 = 0
+      -- Siegesserie: 3 am Stück +2, 6 +4, 9 +8, 12 +16, danach alle 3 weiteren Siege +16
+      select id, 'streak', least(16, power(2, run / 3)::int) from runs where res = 'w' and run % 3 = 0
       union all
-      select id, 'losses' from runs where res = 'l' and losses_so_far % 10 = 0
+      select id, 'losses', 1 from runs where res = 'l' and losses_so_far % 10 = 0
     ) x
   on conflict (player_id, kind, ref) do nothing;
 end $$;
@@ -1917,7 +1939,7 @@ end $$;
 
 -- Nicklas sucht: Truhe Nr. p_chest geöffnet (Inhalt p_kind – die Handys würfeln ihn aus dem seed aus).
 -- Wer zuerst kommt, bekommt sie (got = true). Störaktionen gehen an den Gegner, das Rampenlicht an beide.
--- Truhe 0–2 liegt von Anfang an da, danach kommt alle 20 s eine (wie in js/hide-engine.js).
+-- Truhe 0–3 liegt von Anfang an da, danach kommt alle 15 s eine (wie in js/hide-engine.js).
 create or replace function public.hide_chest(p_token uuid, p_match uuid, p_chest int, p_kind text)
 returns json language plpgsql security definer set search_path = public, private as $$
 declare me uuid := private.player_from_token(p_token); m matches; n int; o int; v_el int; v_got boolean := false;
@@ -1933,7 +1955,7 @@ begin
   o := 3 - n;
   v_el := floor(extract(epoch from (now() - (m.state->>'start')::timestamptz)) * 1000)::int;
   if m.status = 'active' and m.state->>'phase' = 'run' and m.state->>('f' || n) is null
-     and v_el >= (case when p_chest < 3 then 0 else (p_chest - 2) * 20000 end) - 1500
+     and v_el >= (case when p_chest < 4 then 0 else (p_chest - 3) * 15000 end) - 1500
      and not exists (select 1 from jsonb_array_elements(coalesce(m.state->'chests', '[]'::jsonb)) e
                       where (e->>'id')::int = p_chest) then
     v_el := greatest(v_el, 0);

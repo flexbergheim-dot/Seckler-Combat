@@ -5,8 +5,8 @@ import { S, sb, rpc, loadPlayers, loadShop, loadStatus } from './core.js';
 import { sendChallenge } from './app.js';
 import { h, toast, nameTag, errorText, ts, beerAmount } from './ui.js';
 import { TURN_SECONDS, AWAY_SECONDS, GAMES, REACTIONS } from './config.js';
-import { showReaction, emojiTray, emojiRow, showBottle } from './emojis.js';
-import { RULES, COMMON_RECORDS } from './rules-data.js';
+import { showReaction, emojiTray, emojiRow, showBottle, showSixpack } from './emojis.js';
+import { RULES, COMMON_RECORDS, SIXPACK_WHY } from './rules-data.js';
 import * as connect4 from './connect4.js';
 import * as battleship from './battleship.js';
 import * as quiz from './quiz.js';
@@ -311,6 +311,7 @@ export function openGame(root, matchId, { onExit, onFinished }) {
     const delay = (view.resultDelay && view.resultDelay(m)) ?? 300;
     setTimeout(() => { if (!closed) overlay.hidden = false; }, delay);
     showGains(gains);
+    showSixpacks(delay);
     resultEmojis(emo);
     pollResultReactions();
     // nach "Spielfeld ansehen" / "Fragen ansehen" kommt man über diesen Knopf zurück zum Ergebnis
@@ -330,9 +331,11 @@ export function openGame(root, matchId, { onExit, onFinished }) {
         .like('ref', `match:${m.id}%`).order('id');
       if (closed || !data || !data.length) return;
       const label = {
-        bottle: 'Bierflasche', quiz7: '🧠 Alle 7 Fragen richtig', clean: '🚢 Weiße Weste', blitz: '🔴 Blitzsieg',
+        bottle: 'Bierflasche', six: `🍻 Sixpack: ${SIXPACK_WHY[m.game] || 'überkrasse Leistung'}`,
+        quiz4: '🧠 Mindestens 4 Fragen richtig', quiz7: '🧠 Alle 7 Fragen richtig',
+        onesunk: '🚢 Nur 1 Schiff verloren', clean: '🚢 Weiße Weste', blitz: '🔴 Blitzsieg',
         nofall: '🦘 Ohne Absturz', marathon: '🏃 Marathon', king: '👑 Königsmörder',
-        wins: 'Siege-Bonus (alle 5 Siege)', streak: 'Serien-Bonus (je 3 Siege am Stück) 🔥', losses: 'Trostpreis (alle 10 Niederlagen)',
+        wins: 'Siege-Bonus (alle 5 Siege)', streak: 'Serien-Bonus (Siege am Stück) 🔥', losses: 'Trostpreis (alle 10 Niederlagen)',
       };
       const recordLabel = (ref) => {
         const kind = String(ref).split(':')[2];
@@ -343,6 +346,24 @@ export function openGame(root, matchId, { onExit, onFinished }) {
         r.kind === 'record' ? recordLabel(r.ref) : label[r.kind] || '')));
       box.hidden = false;
       loadStatus().catch(() => {});
+    } catch (e) { /* egal */ }
+  }
+
+  // Sixpack (+6 Bier): groß bei beiden, kurz nachdem das Ergebnis erscheint – auch wenn es der Gegner geholt hat.
+  // Die Einträge im Bier-Verlauf kann jeder lesen; nur bei einem gerade erst beendeten Spiel.
+  async function showSixpacks(delay) {
+    if (m.status !== 'finished' || !m.ranked) return;
+    if (m.finished_at && serverNow() - ts(m.finished_at) > 120000) return;
+    const t0 = Date.now();
+    try {
+      const { data } = await sb.from('token_ledger').select('player_id').eq('kind', 'six').like('ref', `match:${m.id}%`);
+      if (closed || !data || !data.length) return;
+      const got = new Set(data.map((r) => r.player_id));
+      const mine = got.has(S.me.id), theirs = got.has(oppId());
+      if (!mine && !theirs) return;
+      setTimeout(() => {
+        if (!closed) showSixpack({ mine, both: mine && theirs, who: playerOf(oppId()), why: SIXPACK_WHY[m.game] || '' });
+      }, Math.max(0, delay + 700 - (Date.now() - t0)));
     } catch (e) { /* egal */ }
   }
 

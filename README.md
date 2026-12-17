@@ -15,9 +15,9 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - `js/rules-data.js`: alle Regel-Texte, Tutorial-Schritte und Rekorde (nur Text, leicht zu ändern)
 - `js/rules.js`, `js/tutorial-art.js`: Spielregeln-Tab, Tutorials und ihre Bilder
 - `js/practice.js`: Hüpf-Rennen und Nicklas sucht alleine üben (zählt nicht)
-- `js/emojis.js`: großes Emoji in der Mitte, Emoji-Regen, Emoji-Auswahl
+- `js/emojis.js`: großes Emoji in der Mitte, Emoji-Regen, Schatztruhe, Sixpack am Spielende, Emoji-Auswahl
 - `js/brand.js`: Sansibar-Grafiken – Säbel, Schriftzug, die eigenen Emojis ⚔️ (Säbel) und 🏴‍☠️ (Flagge),
-  das Bierflaschen-Bild und die kleinen Verstecke in den Spielen; `icons/`: App-Symbole
+  das Bierflaschen-Bild, das Sixpack und die kleinen Verstecke in den Spielen; `icons/`: App-Symbole
 
 ## Später ändern
 - Emojis im Shop: in der App unter Menü → Admin → Shop verwalten. Dort lassen sich Emojis hinzufügen und
@@ -34,7 +34,8 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 - Kleine Geheimnisse: `js/eggs.js` und `public.easter_egg` in `supabase/setup.sql` (was sie sind, steht
   absichtlich nirgends)
 - Wie oft eine Bierflasche im Spiel steckt (jetzt etwa jedes 2. Spiel): `v_bottle` in
-  `public.respond_challenge`; Bier-Boni: `private.match_bonus`; Texte dazu in `js/rules-data.js` (`EARN_GAME`)
+  `public.respond_challenge`; Bier-Boni und Sixpacks: `private.match_bonus`; Siegesserie: `private.sync_tokens`;
+  Texte dazu in `js/rules-data.js` (`EARN`, `EARN_GAME`, `SIXPACK_WHY`)
 - Hüpf-Rennen: Eigentor-Chance, Dauer der Störaktionen, Nachwachsen der Fallen: oben in `js/jump-engine.js`
 - Nicklas sucht: Größe des Lichtkegels, Tempo, Truhen, wie oft Hindernisse verschwinden: oben in
   `js/hide-engine.js` (Truhen-Zeiten und Spieldauer stehen auch in `public.hide_chest` bzw.
@@ -83,10 +84,11 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   weit, 70° breit). Gelaufen wird mit dem Steuerkreuz Kästchen für Kästchen (gedrückt halten =
   weiterlaufen). Hindernisse blockieren alle und halten das Licht auf. Beide starten am selben Platz;
   Nicklas läuft eine feste Zufallsrunde (bei beiden gleich), bleibt stehen, schaut sich um und dreht
-  sich manchmal blitzschnell um, ab Minute 2 schneller und öfter (der Kegel bleibt gleich, die Figuren
-  sind immer schneller). Alle 10 Sekunden blinken 2–3 Hindernisse 3 Sekunden lang und verschwinden,
-  mindestens 10 bleiben. Die Gegner sehen sich halb durchsichtig. Truhen: 3 am Anfang, dann alle
-  20 Sekunden eine (höchstens 5), wer zuerst da ist: 👟 Turbo 3 s, 👻 Tarnkappe 4 s (endet sie im
+  sich manchmal blitzschnell um. Ab 0:20 wird Nicklas alle 10 Sekunden ein Stück schneller und dreht
+  sich öfter um, bis doppelt so schnell (ab 2:50; oben neben der Uhr steht das Tempo, z. B. „⚡ 1,5×“;
+  der Kegel bleibt gleich, die Figuren sind immer schneller). Alle 10 Sekunden blinken 2–3 Hindernisse 3 Sekunden lang und verschwinden,
+  mindestens 10 bleiben. Die Gegner sehen sich halb durchsichtig. Truhen: 4 am Anfang, dann alle
+  15 Sekunden eine (höchstens 6), wer zuerst da ist: 👟 Turbo 3 s, 👻 Tarnkappe 4 s (endet sie im
   Kegel = entdeckt), 🧊 Einfrieren 2 s, 🔀 Pfeile vertauscht 4 s, 🌫️ Nebel 3 s (gegen den Gegner)
   und 🔦 Rampenlicht (3 s lang schützt ein Drittel der Hindernisse keinen – bei beiden). Wer zuerst
   entdeckt wird, verliert; dieselbe Zehntelsekunde oder 3 Minuten ohne Entdeckung = unentschieden.
@@ -112,8 +114,9 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
 
 ## Bier und Emojis
 - Bezahlt wird im Shop mit Bier (in der Datenbank heißt es weiter `tokens` / `token_ledger`).
-- 3 Bier Willkommensgeschenk (mit Pop-up bei der Anmeldung), +1 für je 5 Siege, +1 für je 3 Siege am Stück, +1 für je 10 Niederlagen
-  (nur Wertungsspiele), dazu die Season-Plätze.
+- 3 Bier Willkommensgeschenk (mit Pop-up bei der Anmeldung), +1 für je 5 Siege, +1 für je 10 Niederlagen,
+  Siegesserie: 3 am Stück +2, 6 +4, 9 +8, 12 +16, danach alle 3 Siege +16 (alles nur Wertungsspiele;
+  Serien-Bier von vor dieser Regel bleibt, wie es war), dazu die Season-Plätze.
 - In etwa jedem 2. Spiel steckt eine Bierflasche (+1 Bier, pro Spiel nur eine, auch in
   Freundschaftsspielen, beim Üben nicht): 4 gewinnt sichtbar in der oberen Hälfte (wessen Stein dort
   landet), Schiffe versenken versteckt im selben Feld auf beiden Meeren, immer auf Wasser und
@@ -122,15 +125,20 @@ Minispiele für Kollegen, live 1 gegen 1, mit Seasons, Tabelle, Bier und Emoji-S
   Quiz eine 🍺-Frage (wer richtig antwortet, bei beiden der Schnellere), Hüpf-Rennen an einer
   kniffligen Stelle der Strecke, Nicklas sucht nach 20–40 Sekunden 2–3 Kästchen hinter Nicklas.
   Beide sehen ein Pop-up, wer sie hat.
-- Boni: Quiz 7 von 7 +2 · Rekord gebrochen +3 (nur Wertungsspiele, außer Dauerbrenner; der allererste
-  Rekord zählt nicht) · 🚢 Weiße Weste +2 · 🔴 Blitzsieg (höchstens 6 eigene Steine) +1 ·
-  🦘 Ohne Absturz +1 · 🏃 Marathon (Nicklas sucht nach mehr als 2 Minuten gewonnen) +1 ·
-  👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1. Weiße Weste, Blitzsieg, Ohne Absturz,
-  Marathon und Königsmörder gibt es nur bei einem echten Sieg (nicht, wenn der andere aufgibt oder
-  weggeht).
+- Boni gibt es nur in Wertungsspielen (in Freundschaftsspielen nur die Bierflasche). Je Spiel zählt
+  nur die höchste Stufe; 🍻 Sixpack = +6 Bier, groß auf beiden Handys mit Bierregen:
+  Quiz (für beide, egal wer gewinnt, wenn alle 7 Fragen gespielt wurden) 4–6 richtig +1, 7 richtig
+  Sixpack · Schiffe versenken: nur 1 eigenes Schiff verloren +1, 🚢 Weiße Weste (keins verloren) +2,
+  kein einziger Treffer auf die eigenen Schiffe Sixpack · 4 gewinnt: 🔴 Blitzsieg mit 7–8 eigenen
+  Steinen +1, höchstens 6 Steine Sixpack · Hüpf-Rennen: 🦘 Ohne Absturz +1, ohne Absturz und ohne
+  Truhe Sixpack · Nicklas sucht: 🏃 Marathon (nach mehr als 2 Minuten gewonnen) +1, dabei ohne
+  geöffnete Truhe Sixpack · 👑 Königsmörder (gegen die Nummer 1 der Season-Tabelle) +1 · Rekord
+  gebrochen +3 (außer Dauerbrenner; der allererste Rekord zählt nicht). Außer beim Quiz gibt es die
+  Boni nur bei einem echten Sieg (nicht, wenn der andere aufgibt oder weggeht).
 - Emojis kauft man einmal und hat sie für immer. Season-Emojis gibt es nur in ihrer Season.
 - Im Spiel: 3 Emojis pro Spiel, 1 mit der Einladung, 1 auf dem Ergebnis-Bildschirm. Je teurer,
-  desto größer; ab 5 Bier mit Emoji-Regen.
+  desto größer; ab 5 Bier mit Emoji-Regen; ab 10 Bier (und die Sieger-Emojis) springt es aus einer
+  goldenen Schatztruhe, im Shop schimmern diese Emojis golden.
 - Im Shop ist jeder Bereich nach Preis sortiert (bei gleichem Preis das ältere zuerst).
 
 ## Kopfzeile, Profil und Ankündigung

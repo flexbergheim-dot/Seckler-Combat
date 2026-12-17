@@ -7,7 +7,9 @@
 export const COLS = 11;
 export const ROWS = 15;
 export const LIMIT = 180;               // nach 3 Minuten ist Schluss (unentschieden)
-export const FASTER = 120;              // ab Minute 2: Nicklas läuft schneller und dreht sich öfter um
+export const RAMP_START = 20;           // ab 0:20 wird Nicklas alle RAMP_EVERY Sekunden ein Stück schneller …
+export const RAMP_EVERY = 10;
+export const RAMP_STEPS = 16;           // … in 16 Stufen bis doppelt so schnell (ab 2:50)
 export const CONE_R = 5;                // so weit reicht der Lichtkegel (Kästchen)
 export const CONE_HALF = (35 * Math.PI) / 180;   // halber Öffnungswinkel (zusammen 70°)
 export const STEP = 0.2;                // so lange braucht man für ein Kästchen (s)
@@ -22,13 +24,13 @@ export const NICK_START = { c: 5, r: 0 };
 export const REMOVE_EVERY = 10;         // alle 10 s verschwinden 2–3 Hindernisse …
 export const BLINK = 3;                 // … nachdem sie 3 s lang geblinkt haben
 export const MIN_KEEP = 10;             // so viele Hindernisse bleiben immer stehen
-export const CHEST_START = 3;           // so viele Truhen liegen am Anfang da
-export const CHEST_EVERY = 20;          // danach alle 20 s eine neue …
-export const CHEST_MAX = 5;             // … aber höchstens 5 gleichzeitig
+export const CHEST_START = 4;           // so viele Truhen liegen am Anfang da
+export const CHEST_EVERY = 15;          // danach alle 15 s eine neue …
+export const CHEST_MAX = 6;             // … aber höchstens 6 gleichzeitig
 export const SPOT_PART = 1 / 3;         // Rampenlicht: so viele Hindernisse schützen nicht mehr
 const OBSTACLES = 46;                   // Hindernisse am Anfang
-const SPEED = [2, 3];                   // Nicklas: Kästchen pro Sekunde (vor / ab Minute 2)
-const TURN_CHANCE = [0.06, 0.2];        // je Kästchen: blitzschnell umdrehen (vor / ab Minute 2)
+const SPEED = 2;                        // Nicklas am Anfang: Kästchen pro Sekunde (mal Tempo, also bis 4)
+const FLIPS = [0.12, 0.6];              // so oft dreht sich Nicklas unterwegs blitzschnell um (je Sekunde, bei Tempo 1 / 2)
 const SEE_EPS = 0.03;                   // Hindernisse sind für den Blick minimal kleiner als ihr Kästchen
 export const TYPES = ['korb', 'kiste', 'gras'];   // Strandkorb, Bierkiste, Dünengras
 
@@ -48,7 +50,7 @@ export const inside = (c, r) => c >= 0 && c < COLS && r >= 0 && r < ROWS;
 const idx = (c, r) => r * COLS + c;
 const N4 = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
-// Wann Truhe Nr. id auftaucht (s): 0, 1, 2 gleich am Anfang, dann alle 20 s eine (muss zur Datenbank passen)
+// Wann Truhe Nr. id auftaucht (s): 0–3 gleich am Anfang, dann alle 15 s eine (muss zur Datenbank passen)
 export const chestTime = (id) => (id < CHEST_START ? 0 : (id - CHEST_START + 1) * CHEST_EVERY);
 
 // ---------------------------------------------------------------------
@@ -305,12 +307,12 @@ function makePlan(r, map) {
   const key = () => keys.push({ t, x: c + 0.5, y: rr + 0.5, a });
   const rot = (to, dur) => { t += dur; a = to; key(); };
   const hold = (dur) => { t += dur; key(); };
-  // blitzschnell umdrehen, kurz zurückschauen und wieder zurückdrehen
-  const flip = (fast) => {
+  // blitzschnell umdrehen, kurz zurückschauen und wieder zurückdrehen (je schneller Nicklas, desto flotter)
+  const flip = (k) => {
     const a0 = a;
-    rot(a + (r() < 0.5 ? Math.PI : -Math.PI), fast ? 0.1 : 0.13);
-    hold((fast ? 0.4 : 0.55) + r() * (fast ? 0.5 : 0.7));
-    rot(a0, fast ? 0.14 : 0.2);
+    rot(a + (r() < 0.5 ? Math.PI : -Math.PI), 0.13 / k);
+    hold((0.55 + r() * 0.7) / k);
+    rot(a0, 0.2 / k);
     seg++;
   };
   key();
@@ -330,27 +332,29 @@ function makePlan(r, map) {
     const way = path(map, r, { c, r: rr }, { c: goal % COLS, r: Math.floor(goal / COLS) }, t);
     seg++;
     for (const n of way) {
-      const fast = t >= FASTER;
+      let k = tempoAt(t);
       const want = nearest(a, Math.atan2(n.r - rr, n.c - c));
-      if (Math.abs(want - a) > 1e-9) rot(want, (Math.abs(want - a) / (Math.PI / 2)) * (fast ? 0.1 : 0.15));
-      if (t > 4 && r() < TURN_CHANCE[fast ? 1 : 0]) flip(fast);
-      t += 1 / SPEED[t >= FASTER ? 1 : 0];
+      if (Math.abs(want - a) > 1e-9) rot(want, (Math.abs(want - a) / (Math.PI / 2)) * (0.15 / k));
+      if (t > 4 && r() < flipChance(k)) flip(k);
+      k = tempoAt(t);
+      t += 1 / (SPEED * k);
       c = n.c;
       rr = n.r;
       key();
       walk.push({ t, c, r: rr, seg });
     }
     // am Ziel: umschauen (nach links und rechts), blitzschnell umdrehen oder gleich weiter
-    const fast = t >= FASTER;
+    // (je schneller Nicklas, desto eher umdrehen statt kurz stehen bleiben)
+    const k = tempoAt(t);
     const roll = r();
     if (roll < 0.62) {
-      const amp = ((50 + r() * 40) * Math.PI) / 180, s = r() < 0.5 ? 1 : -1, base = a, w = fast ? 3.2 : 2.3;
+      const amp = ((50 + r() * 40) * Math.PI) / 180, s = r() < 0.5 ? 1 : -1, base = a, w = 2.3 * k;
       rot(base + s * amp, amp / w);
-      hold(fast ? 0.12 : 0.25);
+      hold(0.25 / k);
       rot(base - s * amp, (2 * amp) / w);
-      hold(fast ? 0.12 : 0.25);
+      hold(0.25 / k);
       rot(base, amp / w);
-    } else if (roll < 0.82 || fast) flip(fast);
+    } else if (roll < 0.82 + 0.18 * (k - 1)) flip(k);
     else hold(0.2);
     first = false;
   }
@@ -372,8 +376,11 @@ export function nicklasAt(map, t) {
   return { x: A.x + (B.x - A.x) * f, y: A.y + (B.y - A.y) * f, a: A.a + (B.a - A.a) * f };
 }
 
-// Ist Nicklas zur Zeit t gerade schneller (ab Minute 2)?
-export const isFast = (t) => t >= FASTER;
+// Tempo von Nicklas zur Zeit t: 1 bis 0:20, dann alle 10 s ein Sechzehntel mehr, ab 2:50 doppelt so schnell (2)
+export const rampStep = (t) => (t < RAMP_START ? 0 : Math.min(RAMP_STEPS, Math.floor((t - RAMP_START) / RAMP_EVERY) + 1));
+export const tempoAt = (t) => 1 + rampStep(t) / RAMP_STEPS;
+// Chance je Kästchen, dass sich Nicklas blitzschnell umdreht: je Sekunde von 0,12 (Tempo 1) bis 0,6 (Tempo 2)
+const flipChance = (k) => (FLIPS[0] + (FLIPS[1] - FLIPS[0]) * (k - 1)) / (SPEED * k);
 
 // ---------------------------------------------------------------------
 // Sichtkegel

@@ -44,6 +44,8 @@ const KIND = {
     practice: '🔦 Rampenlicht! 3 s lang schützt ein Drittel der Hindernisse nicht.' },
 };
 
+// Tempo von Nicklas als Text: „1,4×“
+const tempoText = (t) => `${E.tempoAt(t).toFixed(1).replace('.', ',')}×`;
 // 83 s -> „1:23“
 function clock(t) {
   const s = Math.max(0, Math.floor(t));
@@ -348,9 +350,9 @@ export function createView(ctx) {
       flags.blink = true;
       say('⚠️ Blinkende Hindernisse verschwinden gleich!', 2.6);
     }
-    if (!flags.faster && t >= E.FASTER) {
+    if (!flags.faster && t >= E.RAMP_START) {
       flags.faster = true;
-      say('⚡ Ab jetzt läuft Nicklas schneller – und dreht sich öfter um!', 3.2);
+      say('⚡ Ab jetzt wird Nicklas immer schneller!', 3.2);
     }
     if (!flags.bottle && map.bottle && !bottleTaken && t >= map.bottle.t) {
       flags.bottle = true;
@@ -980,7 +982,7 @@ export function createView(ctx) {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(text, left + pw / 2, y + ph / 2 + 0.02 * k);
-    return ph;
+    return pw;   // Breite
   }
 
   function drawHud(t, tt, sc, now, w, H, k, myPos) {
@@ -993,8 +995,12 @@ export function createView(ctx) {
     if (t != null && t >= 0) {
       const shown = foundAt ?? Math.min(tt, E.LIMIT);
       const late = foundAt == null && oppFoundMs == null && shown > E.LIMIT - 30;
-      pill(late ? `noch ${clock(Math.ceil(E.LIMIT - shown))}` : clock(shown), edge, edge, k,
+      const cw = pill(late ? `noch ${clock(Math.ceil(E.LIMIT - shown))}` : clock(shown), edge, edge, k,
         { bgc: late ? 'rgba(200, 30, 30, 0.85)' : 'rgba(8, 10, 18, 0.72)' });
+      // daneben das Tempo von Nicklas (ab 0:20): „⚡ 1,4×“
+      if (foundAt == null && !ended && E.rampStep(Math.min(tt, E.LIMIT)) > 0) {
+        pill(`⚡ ${tempoText(Math.min(tt, E.LIMIT))}`, edge + cw + 0.12 * k, edge, k, { bgc: 'rgba(255, 212, 59, 0.92)', fg: '#111' });
+      }
     }
     // eigene Wirkungen
     if (t != null && t >= 0 && foundAt == null && !ended) {
@@ -1138,7 +1144,7 @@ export function createView(ctx) {
       else if (oppFoundMs != null) text = `${oppName()} wurde entdeckt!`;
       else if (timeUp) text = '3 Minuten um – gleich kommt das Ergebnis …';
       else if (t < 4) text = 'Los! Versteck dich vor Nicklas.';
-      else if (t >= E.FASTER) text = '⚡ Nicklas ist jetzt schneller!';
+      else if (t >= E.RAMP_START) text = `⚡ Nicklas wird immer schneller (${tempoText(t)})`;
       else text = 'Bleib aus dem Lichtkegel!';
     }
     if (statusEl.textContent !== text) statusEl.textContent = text;

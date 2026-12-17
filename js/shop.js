@@ -9,18 +9,22 @@ import { EARN, EARN_GAME, EARN_NOTES } from './rules-data.js';
 const LEDGER = {
   starter: 'Startgeschenk',
   wins: 'Siege-Bonus (alle 5 Siege)',
-  streak: 'Serien-Bonus (je 3 am Stück)',
+  streak: 'Serien-Bonus (Siege am Stück)',
   losses: 'Trostpreis (alle 10 Niederlagen)',
   place: 'Season-Platz',
   buy: 'Emoji gekauft',
   reset: 'Neustart mit Season 1',
   egg: 'Easter Egg gefunden 🥚',
   bottle: 'Bierflasche im Spiel',
+  six: '🍻 Sixpack',
+  quiz4: '🧠 Quiz: mindestens 4 richtig',
   quiz7: '🧠 Quiz: 7 von 7',
   record: '🏅 Rekord gebrochen',
+  onesunk: '🚢 Nur 1 Schiff verloren',
   clean: '🚢 Weiße Weste',
   blitz: '🔴 Blitzsieg',
   nofall: '🦘 Ohne Absturz',
+  marathon: '🏃 Marathon',
   king: '👑 Königsmörder',
 };
 
@@ -104,7 +108,7 @@ export async function renderShop(el) {
   box.append(h('h3', {}, 'So verdienst du Bier'), earnBox(),
     h('p', { class: 'hint' }, 'Gekaufte Emojis gehören dir für immer – auch in den nächsten Seasons.'),
     h('h3', {}, 'Emojis im Spiel'),
-    h('p', { class: 'hint' }, 'Im Spiel unten auf 😀 tippen: dein Emoji erscheint groß bei euch beiden. Pro Spiel 3 Stück, dazu 1 mit der Einladung und 1 nach dem Spiel. Je teurer, desto größer – ab 5 Bier mit Emoji-Regen.'));
+    h('p', { class: 'hint' }, 'Im Spiel unten auf 😀 tippen: dein Emoji erscheint groß bei euch beiden. Pro Spiel 3 Stück, dazu 1 mit der Einladung und 1 nach dem Spiel. Je teurer, desto größer – ab 5 Bier mit Emoji-Regen, ab 10 Bier springt dazu eine goldene Schatztruhe auf.'));
 }
 
 function grid(cards) {

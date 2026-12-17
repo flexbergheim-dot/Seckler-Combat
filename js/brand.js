@@ -100,6 +100,35 @@ function beer(id) {
     + '<rect x="43.4" y="4.3" width="13.2" height="1.2" rx=".6" fill="#fff" opacity=".28"/>';
 }
 
+// Sixpack (+6 Bier für überkrasse Leistungen): 6 Flaschen in einem schwarzen Träger mit goldener Schrift,
+// leicht von oben gesehen (hintere Reihe etwas versetzt und dunkler). Gezeichnet in SIXPACK_BOX.
+export const SIXPACK_BOX = [0, 0, 226, 206];
+export function sixpack(p = 'sc-six-') {
+  const W = 46, H = (W * BEER_BOX[3]) / BEER_BOX[2];   // eine Flasche
+  const bottle = (x, y) => `<use href="#${p}b" x="${x}" y="${y}" width="${W}" height="${H.toFixed(1)}"/>`;
+  const front = [26, 79, 132], back = [47, 100, 153];   // linke Kante der Flaschen
+  const gold = `url(#${p}gold)`;
+  return `<defs><symbol id="${p}b" viewBox="${box(BEER_BOX)}">${beer(p + 'bt-')}</symbol>`
+    + `<linearGradient id="${p}gold" x1="0" x2="1"><stop offset="0" stop-color="#a87400"/><stop offset=".45" stop-color="#ffe9a3"/>`
+    + '<stop offset=".6" stop-color="#f2c94c"/><stop offset="1" stop-color="#9a6a00"/></linearGradient>'
+    + `<linearGradient id="${p}box" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0b0b0b"/></linearGradient>`
+    + `<linearGradient id="${p}side" x1="0" x2="1"><stop offset="0" stop-color="#111"/><stop offset="1" stop-color="#262626"/></linearGradient>`
+    + `<filter id="${p}dim"><feColorMatrix type="matrix" values=".62 0 0 0 0 0 .62 0 0 0 0 0 .62 0 0 0 0 0 1 0"/></filter></defs>`
+    // Öffnung oben (innen dunkel), hintere Reihe (dunkler), Griff in der Mitte, vordere Reihe
+    + '<path d="M18 132L38 116L208 116L188 132Z" fill="#050505"/>'
+    + `<g filter="url(#${p}dim)">${back.map((x) => bottle(x, 30)).join('')}</g>`
+    + `<path d="M76 118V42Q76 26 92 26H134Q150 26 150 42V118Z" fill="url(#${p}box)" stroke="${gold}" stroke-width="2"/>`
+    + '<rect x="96" y="36" width="34" height="13" rx="6.5" fill="#000" stroke="#3a3a3a" stroke-width="1"/>'
+    + front.map((x) => bottle(x, 48)).join('')
+    // Träger: Vorderseite mit Schrift, rechte Seite dunkler
+    + `<path d="M188 132L208 116L208 182L188 198Z" fill="url(#${p}side)" stroke="${gold}" stroke-width="1.6" stroke-linejoin="round"/>`
+    + `<rect x="18" y="132" width="170" height="66" rx="5" fill="url(#${p}box)" stroke="${gold}" stroke-width="2.2"/>`
+    + `<rect x="25" y="139" width="156" height="52" rx="3" fill="none" stroke="${gold}" stroke-width="1" opacity=".55"/>`
+    + `<text x="103" y="176" text-anchor="middle" textLength="138" lengthAdjust="spacingAndGlyphs"`
+    + ` font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="30" font-weight="900"`
+    + ` fill="${gold}">SIXPACK</text>`;
+}
+
 // Flasche als Bild in der App (aus dem Sprite). cls: z. B. 'beer' (im Text) oder 'beer big'
 export function beerIcon(cls = 'beer', label = 'Bier') {
   const svg = document.createElementNS(NS, 'svg');

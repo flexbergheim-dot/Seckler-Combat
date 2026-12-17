@@ -637,6 +637,21 @@ textarea.input { resize: vertical; font: inherit; }
 .shop-card.t2 .shop-emoji { font-size: 2.5rem; }
 .shop-card.t3 .shop-emoji { font-size: 2.8rem; }
 .shop-card.t4 .shop-emoji { font-size: 3.1rem; }
+/* Schatz-Emojis (ab 10 Bier): golden schimmern */
+.shop-card.t4 {
+  position: relative; overflow: hidden;
+  box-shadow: 0 0 14px rgba(242, 201, 76, 0.3), inset 0 0 22px rgba(242, 201, 76, 0.13);
+  background: linear-gradient(160deg, rgba(242, 201, 76, 0.16), rgba(242, 201, 76, 0.02) 55%), var(--card);
+}
+.shop-card.t4.buy, .shop-card.t4.later, .shop-card.t4.gone { border-color: var(--gold); }
+.shop-card.t4 .shop-emoji { filter: drop-shadow(0 0 10px rgba(242, 201, 76, 0.6)); }
+.shop-card.t4::after {
+  content: ''; position: absolute; inset: -30% -80%; pointer-events: none;
+  background: linear-gradient(110deg, transparent 44%, rgba(255, 240, 180, 0.32) 50%, transparent 56%);
+  transform: translateX(-55%); animation: shop-shine 4.2s ease-in-out infinite;
+}
+@keyframes shop-shine { 0%, 50% { transform: translateX(-55%); } 80%, 100% { transform: translateX(55%); } }
+@media (prefers-reduced-motion: reduce) { .shop-card.t4::after { animation: none; display: none; } }
 .shop-price { font-weight: 800; }
 .shop-sub { font-size: 0.7rem; color: var(--mute); text-align: center; }
 .shop-card.owned .shop-sub { color: var(--ok); font-weight: 800; }
@@ -677,6 +692,96 @@ textarea.input { resize: vertical; font: inherit; }
   38%, 78% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
   100% { transform: translate(-50%, -62%) scale(0.92); opacity: 0; }
 }
+/* Schatz-Emojis (ab 10 Bier): goldene Truhe springt auf, das Emoji steigt mit Lichtstrahlen heraus */
+.rx-pop.rx-treasure { top: 46%; animation: tr-pop var(--dur, 3200ms) ease-out both; }
+.tr-stage {
+  --w: var(--size, 188px);
+  position: relative; width: var(--w); height: calc(var(--w) * 1.5);
+  transform-origin: 50% 100%; animation: tr-stage var(--dur, 3200ms) ease-out both;
+}
+.tr-chest, .tr-lid { position: absolute; left: 9%; width: 82%; }
+.tr-chest { bottom: 0; height: calc(var(--w) * 0.4373); filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)); }
+.tr-lid {
+  bottom: calc(var(--w) * 0.3826); height: calc(var(--w) * 0.3007);
+  transform-origin: 50% 98%; animation: tr-lid var(--dur, 3200ms) ease-in-out both;
+}
+.tr-emoji {
+  position: absolute; left: 50%; bottom: calc(var(--w) * 0.3);
+  font-size: calc(var(--w) * 0.78); line-height: 1;
+  filter: drop-shadow(0 0 18px rgba(255, 214, 90, 0.9)) drop-shadow(0 0 42px rgba(242, 201, 76, 0.6));
+  animation: tr-emoji var(--dur, 3200ms) ease-out both;
+}
+.tr-glow, .tr-rays { position: absolute; left: 50%; bottom: calc(var(--w) * 0.36); border-radius: 50%; pointer-events: none; }
+.tr-glow {
+  width: calc(var(--w) * 1.5); height: calc(var(--w) * 1.5); transform: translate(-50%, 50%);
+  background: radial-gradient(circle, rgba(255, 244, 200, 0.95) 0%, rgba(255, 214, 90, 0.55) 28%, rgba(242, 201, 76, 0) 66%);
+  animation: tr-glow var(--dur, 3200ms) ease-out both;
+}
+.tr-rays {
+  width: calc(var(--w) * 2.6); height: calc(var(--w) * 2.6); margin: 0 0 calc(var(--w) * -1.3) calc(var(--w) * -1.3);
+  background: repeating-conic-gradient(rgba(255, 222, 120, 0.6) 0deg 7deg, rgba(255, 222, 120, 0) 7deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 12%, rgba(0, 0, 0, 0.6) 34%, transparent 66%);
+  mask: radial-gradient(circle, #000 12%, rgba(0, 0, 0, 0.6) 34%, transparent 66%);
+  animation: tr-rays var(--dur, 3200ms) ease-out both, tr-spin 7s linear infinite;
+}
+.tr-spark {
+  position: absolute; left: 50%; bottom: calc(var(--w) * 0.36); margin-left: -0.5em; width: 1em; text-align: center;
+  font-size: calc(var(--w) * 0.12 * var(--ss, 1)); line-height: 1; color: #ffe58a;
+  text-shadow: 0 0 8px #ffd54a, 0 0 2px #fff; opacity: 0;
+  animation: tr-spark var(--dur, 3200ms) ease-out both;
+}
+@keyframes tr-pop { 0%, 86% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes tr-stage {
+  0% { transform: scale(0.3) translateY(30%); opacity: 0; }
+  7% { transform: scale(1.08); opacity: 1; }
+  10% { transform: scale(1) rotate(0); }
+  12% { transform: rotate(-6deg); }
+  14% { transform: rotate(6deg); }
+  16% { transform: rotate(-4deg); }
+  18% { transform: rotate(3deg); }
+  20%, 100% { transform: rotate(0); }
+}
+.tr-inner {
+  position: absolute; left: 13%; width: 74%; bottom: calc(var(--w) * 0.37); height: calc(var(--w) * 0.07);
+  border-radius: 40% 40% 8px 8px / 100% 100% 8px 8px;
+  background: radial-gradient(ellipse at 50% 100%, #fffbe6 0%, #ffd54a 45%, #c98a00 100%);
+  opacity: 0; animation: tr-inner var(--dur, 3200ms) ease-out both;
+}
+@keyframes tr-inner { 0%, 20% { opacity: 0; } 24%, 86% { opacity: 1; } 100% { opacity: 0; } }
+/* Deckel klappt nach hinten auf (wird dabei flacher und oben schmaler) */
+@keyframes tr-lid {
+  0%, 20% { transform: perspective(520px) rotateX(0deg); }
+  26% { transform: perspective(520px) rotateX(74deg); }
+  30%, 100% { transform: perspective(520px) rotateX(62deg); }
+}
+@keyframes tr-emoji {
+  0%, 21% { transform: translate(-50%, 45%) scale(0.2); opacity: 0; }
+  24% { opacity: 1; }
+  32% { transform: translate(-50%, -34%) scale(1.14); }
+  37% { transform: translate(-50%, -26%) scale(1); }
+  60% { transform: translate(-50%, -31%) scale(1.03); }
+  86% { transform: translate(-50%, -27%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -40%) scale(0.95); opacity: 0; }
+}
+@keyframes tr-glow {
+  0%, 20% { opacity: 0; transform: translate(-50%, 50%) scale(0.3); }
+  28% { opacity: 1; transform: translate(-50%, 50%) scale(1.1); }
+  40%, 84% { opacity: 0.85; transform: translate(-50%, 50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, 50%) scale(1); }
+}
+@keyframes tr-rays { 0%, 21% { opacity: 0; } 30%, 84% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes tr-spin { to { rotate: 360deg; } }
+@keyframes tr-spark {
+  0%, 21% { transform: translate(0, 0) scale(0.3); opacity: 0; }
+  24% { opacity: 1; }
+  44% { transform: translate(calc(var(--dx) * var(--w)), calc(var(--dy) * var(--w))) scale(1) rotate(90deg); opacity: 1; }
+  58%, 100% { transform: translate(calc(var(--dx) * var(--w) * 1.15), calc(var(--dy) * var(--w) * 1.15)) scale(0.6) rotate(140deg); opacity: 0; }
+}
+.rx-pop.rx-treasure.compact .tr-chest { filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tr-stage, .tr-lid, .tr-rays { animation: none; }
+  .tr-lid { transform: perspective(520px) rotateX(62deg); }
+}
 .rx-drop { position: absolute; top: -60px; line-height: 1; animation: rx-fall var(--fall, 2s) var(--delay, 0s) ease-in both; }
 .rx-pop.compact, .rx-drop.compact { color: #111; }   /* Hüpf-Rennen: heller Hintergrund → schwarze Säbel */
 html.hd-lock .rx-pop.compact, html.hd-lock .rx-drop.compact { color: #fff; }   /* Nicklas sucht: dunkle Karte → weiße Säbel */
@@ -694,6 +799,58 @@ html.hd-lock .rx-pop.compact, html.hd-lock .rx-drop.compact { color: #fff; }   /
 }
 @media (prefers-reduced-motion: reduce) {
   .rx-drop { display: none; }
+}
+/* Sixpack (+6 Bier) am Spielende: fällt groß herunter, darüber SIXPACK!, dahinter Lichtstrahlen */
+.six-pop {
+  position: absolute; inset: 0; pointer-events: auto; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  padding: 20px 16px calc(20px + var(--safe-bottom, 0px)); text-align: center;
+  background: radial-gradient(circle at 50% 46%, rgba(70, 50, 0, 0.6), rgba(0, 0, 0, 0.88) 72%);
+  animation: six-in 0.25s ease-out both;
+}
+.six-pop.out { animation: six-out 0.3s ease-in both; pointer-events: none; }
+@keyframes six-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes six-out { from { opacity: 1; } to { opacity: 0; } }
+.six-title {
+  position: relative; z-index: 1; font-size: min(3.4rem, 15vw); font-weight: 900; letter-spacing: 0.05em; line-height: 1;
+  color: var(--gold); text-shadow: 0 3px 0 #7a5600, 0 0 22px rgba(242, 201, 76, 0.75);
+  animation: six-title 0.5s 0.6s ease-out both, six-glow 1.3s 1.1s ease-in-out infinite alternate;
+}
+.six-stage { position: relative; width: min(70vw, 300px, 40vh); }
+.six-pack {
+  position: relative; display: block; width: 100%; height: auto; aspect-ratio: 226 / 206; overflow: visible;
+  transform-origin: 50% 100%; filter: drop-shadow(0 0 26px rgba(242, 201, 76, 0.5)) drop-shadow(0 12px 16px rgba(0, 0, 0, 0.6));
+  animation: six-drop 0.95s 0.05s both;
+}
+.six-rays {
+  position: absolute; left: 50%; top: 50%; width: 240%; aspect-ratio: 1; margin: -120% 0 0 -120%; border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 222, 120, 0.5) 0deg 7deg, rgba(255, 222, 120, 0) 7deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 10%, rgba(0, 0, 0, 0.55) 30%, transparent 64%);
+  mask: radial-gradient(circle, #000 10%, rgba(0, 0, 0, 0.55) 30%, transparent 64%);
+  animation: six-rays 0.6s 0.55s ease-out both, tr-spin 9s linear infinite;
+}
+.six-text { position: relative; color: #fff; font-size: 1.15rem; font-weight: 800; max-width: 92vw; animation: six-up 0.4s 0.85s ease-out both; }
+.six-text b { color: var(--gold); white-space: nowrap; }
+.six-why { position: relative; color: #e9e2c8; font-size: 0.95rem; max-width: 88vw; animation: six-up 0.4s 1s ease-out both; }
+.six-hint { position: relative; color: rgba(255, 255, 255, 0.5); font-size: 0.78rem; margin-top: 4px; animation: six-up 0.4s 1.6s ease-out both; }
+/* fällt von oben herein, staucht sich beim Aufprall und federt nach */
+@keyframes six-drop {
+  0% { transform: translateY(-110vh) rotate(-9deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  55% { transform: translateY(0) rotate(2deg) scale(1.07, 0.9); animation-timing-function: ease-out; }
+  70% { transform: translateY(-16px) rotate(-1deg) scale(0.98, 1.03); animation-timing-function: ease-in; }
+  84% { transform: translateY(0) rotate(0) scale(1.03, 0.97); animation-timing-function: ease-out; }
+  100% { transform: translateY(0) rotate(0) scale(1); }
+}
+@keyframes six-title {
+  0% { transform: scale(0.3); opacity: 0; }
+  60% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes six-glow { to { text-shadow: 0 3px 0 #7a5600, 0 0 34px rgba(255, 226, 130, 1); } }
+@keyframes six-rays { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+@keyframes six-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .six-pack, .six-title, .six-rays, .six-text, .six-why, .six-hint { animation: none; }
 }
 /* Doppeltipp auf die Säbel oben links */
 .clash-back { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, 0.62); pointer-events: none; opacity: 0; }
